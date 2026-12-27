@@ -1,0 +1,16 @@
+{
+  "name": "loan-proof",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "A paired model experiment for loan reconciliation, evidence and approval controls",
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "start": "node server/local.js",
+    "test": "node --test test/*.test.js",
+    "capture": "node tools/capture.js",
+    "build": "node tools/build.js"
+  }
+}

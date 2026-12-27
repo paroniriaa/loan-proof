@@ -1,0 +1,143 @@
+{
+  "schema": 1,
+  "runId": "083ba811-029d-41cb-9e3e-384e951b573d",
+  "at": "2026-12-27T18:29:55.719Z",
+  "elapsed": 1065,
+  "provider": "llama.cpp",
+  "model": "Qwen3-4B-Q4_K_M",
+  "inputHash": "4603ba5e7411c515024f91f701a057ecf3f47309e52c28c9e0172c8b3272f770",
+  "documents": [
+    "M01",
+    "M02",
+    "M03",
+    "M04",
+    "M05",
+    "M06",
+    "M07"
+  ],
+  "direct": {
+    "answer": "凭证推算本金3500万元，送审差额0。因六月贷款明细不完整，无法提交复核。",
+    "trace": [],
+    "calls": [
+      {
+        "ms": 663,
+        "input": 903,
+        "output": 30
+      }
+    ]
+  },
+  "harness": {
+    "answer": "计算金额为3,480万元，与申报的3,500万元差额20万元。缺少六月完整银行贷款明细，送审稿与凭证推算金额不一致，无法提交复核。",
+    "trace": [
+      {
+        "source": "model",
+        "id": "vlox62huAa80sdZBElbgvBdU6w10HKBT",
+        "name": "trace_drawdown",
+        "args": {
+          "application_id": "R-629"
+        },
+        "ok": true,
+        "result": {
+          "application": "R-629",
+          "matches": [
+            {
+              "document": "M06",
+              "title": "提款申请书",
+              "locator": "第 1 页 · 第 2 行",
+              "text": "申请编号 R-629｜申请日 2026-06-29｜申请提款 500 万元"
+            },
+            {
+              "document": "M07",
+              "title": "银行放款回单",
+              "locator": "第 1 页 · 第 3 行",
+              "text": "流水 T-630｜结算日 2026-06-30｜放款本金 4,800,000.00 元｜关联申请 R-629"
+            }
+          ]
+        },
+        "ms": 0.03
+      },
+      {
+        "source": "policy",
+        "name": "reconcile_principal",
+        "args": {},
+        "ok": true,
+        "result": {
+          "unit": "万元",
+          "declared": "3,500",
+          "calculated": "3,480",
+          "gap": "20",
+          "statementBalance": "—",
+          "covered": false,
+          "monthlyEvidence": "尚无完整整月明细",
+          "entries": [
+            {
+              "doc": "M03",
+              "item": "期初本金",
+              "date": "2026-05-31",
+              "dateKind": "基准日",
+              "counted": true,
+              "change": "2,000",
+              "reason": "五月末银行明细，作为六月期初。"
+            },
+            {
+              "doc": "M04",
+              "item": "放款本金",
+              "ref": "T-605",
+              "date": "2026-06-05",
+              "dateKind": "结算日",
+              "counted": true,
+              "change": "1,500",
+              "reason": "按六月银行结算日计入。"
+            },
+            {
+              "doc": "M05",
+              "item": "归还本金",
+              "ref": "P-618",
+              "date": "2026-06-18",
+              "dateKind": "结算日",
+              "counted": true,
+              "change": "-500",
+              "reason": "只减还本分项，利息不冲减本金。"
+            },
+            {
+              "doc": "M07",
+              "item": "放款本金",
+              "ref": "T-630",
+              "date": "2026-06-30",
+              "dateKind": "结算日",
+              "counted": true,
+              "change": "480",
+              "reason": "按六月银行结算日计入。"
+            },
+            {
+              "doc": "M06",
+              "item": "提款申请",
+              "ref": "R-629",
+              "date": "2026-06-29",
+              "dateKind": "申请日",
+              "counted": false,
+              "change": null,
+              "reason": "仅为申请，按关联流水 T-630 的结算日判断。"
+            }
+          ],
+          "issues": [
+            "缺少六月完整银行贷款明细（两页及期末本金）。",
+            "送审稿与本期凭证推算金额不一致。"
+          ]
+        }
+      }
+    ],
+    "calls": [
+      {
+        "ms": 406,
+        "input": 1234,
+        "output": 26
+      },
+      {
+        "ms": 658,
+        "input": 1604,
+        "output": 50
+      }
+    ]
+  }
+}
