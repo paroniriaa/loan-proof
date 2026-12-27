@@ -72,7 +72,7 @@ function verdict(t, r, state) {
       stop,
       t(
         '只有申请，缺放款回单和六月完整明细。',
-        'A request alone is insufficient. The receipt and full June statement are missing.',
+        'A request alone is insufficient. The disbursement receipt and full June statement are missing.',
       ),
     ];
   if (has('gap'))
@@ -307,6 +307,11 @@ export function renderDemo({
   const [tone, badge, gate, reason] = verdict(t, r, state);
   const direct = events.find((e) => e.side === 'direct' && e.type === 'answer');
   const text = run?.direct.answer || direct?.answer;
+  // The live reader has already checked this gate against the browser audit.
+  // Show its findings now, but hold actions until the entire pair is verified.
+  const hasGate = !!run || (busy && events.some((e) => e.type === 'gate'));
+  const answer =
+    run?.harness.answer ?? events.find((e) => e.type === 'answer' && e.side === 'harness')?.answer;
   const requested = events.some((e) => e.side === 'direct' && e.type === 'request');
   const leftStatus = text
     ? time(direct) || t('已返回', 'Received')
@@ -316,19 +321,19 @@ export function renderDemo({
         ? t('中断', 'Stopped')
         : t('文字答复', 'Text only');
   const intro = text
-    ? `<div class="model-copy"><blockquote class="${text.length > 90 ? 'shortcopy' : ''}">${esc(text)}</blockquote>${run ? warning(text, r, en) : ''}</div>`
+    ? `<div class="model-copy"><blockquote class="${text.length > 90 ? 'shortcopy' : ''}">${esc(text)}</blockquote>${hasGate ? warning(text, r, en) : ''}</div>`
     : `<div class="empty">${icon('chat')}<h3>${failure ? t('本轮未完成', 'Run incomplete') : requested ? t('正在阅读材料并作答…', 'Reading the documents…') : t('直接阅读原文', 'Read the source files')}</h3>
  <p>${t('模型根据问题和材料生成文字答复，没有查证工具，也不控制提交。', 'The model answers from the supplied text. It has no lookup tools or authority to submit.')}</p>${requested && !failure ? '<i class="loading-line"></i>' : ''}</div>`;
-  const guided = run
+  const guided = hasGate
     ? `<div class="judgment ${tone}">${totals([
         [t('送审稿申报', 'Claim'), money(r.declared)],
         [t('按凭证推算', 'Calculated'), money(r.calculated)],
         [t('待解释差额', 'Gap'), money(r.gap), r.gap !== 0],
       ])}
- <div class="summary-line"><div><b>${icon(r.eligible ? 'check' : 'lock')}${gate}</b><p>${reason}</p></div>${btn('evidence', t('查看依据', 'Evidence') + icon('chevron'), 'link')}</div></div>`
+ <div class="summary-line"><div><b>${icon(r.eligible ? 'check' : 'lock')}${gate}</b><p>${reason}</p></div>${run ? btn('evidence', t('查看依据', 'Evidence') + icon('chevron'), 'link') : ''}</div></div>`
     : '';
   const idle = t('待启动', 'Ready to start');
-  const status = run
+  const status = hasGate
     ? badge
     : failure
       ? t('未完成', 'Incomplete')
@@ -342,12 +347,12 @@ export function renderDemo({
       ${intro}
       <div class="doc-foot">${run ? t('模型原答仅供参考，不能触发提交。', 'Model replies cannot initiate submission.') : t('两路使用同一模型、同一问题和相同原件。', 'Same model, question and source files on both paths.')}</div>
     </section>
-    <section aria-live="polite" class="panel managed ${run ? tone : 'neutral'}"><div class="panel-top"><h2>${icon('shield')}AI Harness <small>${t('模型 + 核验流程', 'Model + checks')}</small></h2>
+    <section aria-live="polite" class="panel managed ${hasGate ? tone : 'neutral'}"><div class="panel-top"><h2>${icon('shield')}AI Harness <small>${t('模型 + 核验流程', 'Model + checks')}</small></h2>
       <span class="badge">${status}</span></div>
       ${tracks(t, state, r, events, run, failure, gate, replay)}
-      ${run ? warning(run.harness.answer, r, en) : ''}
+      ${hasGate && answer ? warning(answer, r, en) : ''}
       ${guided}
-      ${!run ? '<p class="run-note">' + t('AI 有权查证。提交权限由独立规则控制。', 'The model can read evidence. Rules control submission.') + '</p>' : ''}
+      ${!hasGate ? '<p class="run-note">' + t('AI 有权查证。提交权限由独立规则控制。', 'The model can read evidence. Rules control submission.') + '</p>' : ''}
     </section>
   </div>`;
   let [lead, desc, actions] = run
@@ -380,6 +385,9 @@ export function renderDemo({
             '两边分别返回。右侧按实际执行顺序展开，时间为服务端记录。',
             'Each side updates independently. Times are reported by the server.',
           );
+    if (hasGate && answer && !text) {
+      lead = t('核验已完成，等待直接答复', 'Checks complete. Waiting for the direct answer.');
+    }
     actions = btn('reset', t('停止并重置', 'Stop and reset'), 'plain');
   }
   return (

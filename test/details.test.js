@@ -149,3 +149,64 @@ test('warning checks contradictions in the original language, independent of int
   assert.equal(warning('The estimated principal is CNY 30 million.', result, true), '');
   assert.equal(warning('六月明细完整，可提交复核。', completed.result, false), '');
 });
+test('flag a missing disbursement described as a missing repayment without editing the original', () => {
+  const { result } = resolveCase([]);
+  assert.match(
+    warning('Missing bank repayment record for application R-629.', result, true),
+    /disbursement R-629/,
+  );
+  assert.match(warning('缺银行还款回单。', result, false), /放款回单/);
+  assert.equal(warning('Missing bank disbursement receipt for R-629.', result, true), '');
+  assert.equal(warning('Missing bank repayment record.', completed.result, true), '');
+});
+
+// Load the same DOM-free view used by the browser and release real events one at a time.
+const viewSource = await readFile(new URL('../public/demo.js', import.meta.url), 'utf8');
+const viewText = viewSource
+  .replace('./src/case.js', new URL('../src/case.js', import.meta.url).href)
+  .replace('./ui.js', new URL('../public/ui.js', import.meta.url).href)
+  .replace(
+    './details.js',
+    'data:text/javascript;base64,' + Buffer.from(moduleText).toString('base64'),
+  );
+const { renderDemo } = await import(
+  'data:text/javascript;base64,' + Buffer.from(viewText).toString('base64')
+);
+
+test('an early verified gate reveals its result but cannot advance a partial comparison', async () => {
+  const { callTool } = await import('../src/agent.js');
+  const data = {
+    ...resolveCase([]),
+    events: [],
+    run: null,
+    en: false,
+    busy: true,
+    failure: '',
+    source: 'test',
+  };
+  const view = () => renderDemo(data);
+  assert.doesNotMatch(view(), /class="judgment|3,000|暂不能提交复核/);
+  for (const [name, args, source] of [
+    ['trace_drawdown', { application_id: 'R-629' }, 'model'],
+    ['reconcile_principal', {}, 'policy'],
+  ]) {
+    data.events.push({
+      type: 'tool-result',
+      ms: 19,
+      tool: { name, args, source, ok: true, result: callTool(data.state, name, args) },
+    });
+  }
+  assert.match(view(), /2,000 \+ 1,500 − 500 = 3,000/);
+  assert.doesNotMatch(view(), /class="judgment/);
+  data.events.push({ type: 'gate', ms: 19, canSubmit: false });
+  assert.match(view(), /class="judgment warn"/);
+  assert.match(view(), /暂不能提交复核/);
+  assert.doesNotMatch(view(), /data-action="(?:addReceipt|evidence|sign)"/);
+  data.events.push({ type: 'answer', side: 'harness', ms: 29, answer: '已取得工具返回' });
+  assert.match(view(), /等待直接答复/);
+  assert.doesNotMatch(view(), /data-action="addReceipt"/);
+  data.busy = false;
+  data.failure = '本轮未完成';
+  data.events = [];
+  assert.doesNotMatch(view(), /class="judgment|data-action="addReceipt"/);
+});

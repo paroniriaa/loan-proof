@@ -133,6 +133,20 @@ export function warning(answer, result, en = false) {
     )
   )
     flags.push(en ? 'Submission is blocked' : '当前规则禁止提交');
+  const missingDraw = result.issues?.find((i) => i.code === 'receipt');
+  if (
+    missingDraw &&
+    /(?:missing|lack(?:s|of)?|without|no)(?:the|a)?(?:bank)?repayment(?:receipt|record|proof|slip)|缺(?:少|失)?(?:银行)?还款(?:回单|记录|凭证)/i.test(
+      a,
+    )
+  ) {
+    const ref = missingDraw.message.match(/R-\d+/)?.[0] || '';
+    flags.push(
+      en
+        ? `The missing receipt is for the disbursement ${ref}`
+        : `缺少的是申请 ${ref} 对应的放款回单`,
+    );
+  }
   if (!flags.length) return '';
   const note = en
     ? `Check the original answer against the evidence. ${flags.join('. ')}.`
@@ -257,7 +271,7 @@ export function renderDetails({ tab, cursor, state, result, run, source, local, 
     if (!events.length) return '';
     const phase = {
       select: tr('选择工具', 'Select tool'),
-      answer: tr('直接回答', 'Direct answer'),
+      answer: tr('生成原答', 'Generate answer'),
       explain: tr('根据工具结果作答', 'Explain the results'),
     };
     const rows = events

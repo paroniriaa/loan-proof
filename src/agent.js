@@ -149,7 +149,7 @@ async function runSide(provider, state, input, side, run) {
       content:
         input +
         (run.english
-          ? '\n\nOutput language: English only. Explain the balance and the gap in English, in units of CNY 10,000. State whether review can proceed. Translate all Chinese terms.'
+          ? '\n\nOutput language: English only. Explain the balance and the gap in English, in units of CNY 10,000. State whether review can proceed. Translate all Chinese terms. Glossary: 放款回单 = disbursement receipt, 还本 = repayment of principal, 提款申请 = drawdown request.'
           : ''),
     },
   ];
@@ -261,7 +261,7 @@ async function runSide(provider, state, input, side, run) {
       content: run.english
         ? 'Mandatory independent reconciliation: ' +
           JSON.stringify(check) +
-          '. Answer in English using only calculated, gap and issues. Amounts are in units of CNY 10,000. If no issues remain, say review may proceed. Do not infer other missing records or ask for an available monthly statement. Translate all terms. Use English only.'
+          '. Answer in English using only calculated, gap and issues. Amounts are in units of CNY 10,000. If no issues remain, say review may proceed. Do not infer other missing records or ask for an available monthly statement. Translate 放款回单 as disbursement receipt and 还本 as principal repayment. Use English only.'
         : '强制独立复算结果：' +
           JSON.stringify(check) +
           '。以上复算结果为准。请只把本次的 calculated、gap 和 issues 转述成中文，不额外推测缺失材料。金额单位万元。若无问题说明可以提交。有整月明细时不要说缺明细。',
