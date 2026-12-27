@@ -21,6 +21,9 @@ mkdirSync(out, { recursive: true });
       errors.push(e.message);
       console.error(e.message);
     });
+    p.on('requestfailed', (req) =>
+      console.log('failed request', req.url().split('?')[0], req.failure()?.errorText),
+    );
     p.on('response', async (res) => {
       if (res.url().includes('/api/')) {
         if (res.request().method() === 'OPTIONS') return;
@@ -30,6 +33,12 @@ mkdirSync(out, { recursive: true });
           assert(body.harness.trace.some((t) => t.ok && t.source === 'model'));
           assert(body.harness.trace.some((t) => t.ok && t.source === 'policy'));
           runs.push(body);
+          console.log(
+            'review',
+            res.headers()['x-run-cache'] || 'local',
+            body.harness.trace.map((t) => t.name).join(' → '),
+            body.harness.answer,
+          );
         }
       }
       if (res.status() >= 400) console.log('http', res.status(), res.url().split('?')[0]);
@@ -41,7 +50,8 @@ mkdirSync(out, { recursive: true });
         (a) =>
           (document.querySelector('[data-action="' + a + '"]:enabled') &&
             document.querySelector('main .primary:enabled')) ||
-          document.querySelector('[data-action="retry"]'),
+          (document.querySelector('[data-action="retry"]') &&
+            !document.body.innerText.includes('正在核对版本')),
         act,
         { timeout: 99000 },
       );

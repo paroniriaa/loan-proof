@@ -202,7 +202,7 @@ function raw() {
       '</blockquote>' +
       warning(run.direct.answer)
     );
-  if (waiting)
+  if (waiting || busy)
     return '<div class="waiting" role="status">正在用同一批材料进行两路推理…<i class="loading-line"></i><i class="loading-line"></i></div>';
   return (
     '<p>' +
@@ -218,7 +218,7 @@ function draw() {
     locked = busy || waiting;
   $('source').innerHTML =
     '<i class="live ' +
-    (waiting ? 'busy' : run && !source.includes('回放') ? 'on' : 'off') +
+    (waiting || busy ? 'busy' : run && !source.includes('回放') ? 'on' : 'off') +
     '"></i><span class="model-status">' +
     esc(waiting ? '两路推理中' : run ? source + ' · ' + run.model.split('/').at(-1) : '检查模型连接') +
     '</span>';
