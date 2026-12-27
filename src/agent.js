@@ -70,7 +70,11 @@ export function callTool(state, name, args) {
       item: e.label,
       ref: e.ref,
       date: e.date,
-      dateKind: e.label.includes('申请') ? '申请日' : e.label.includes('期初') ? '基准日' : '结算日',
+      dateKind: e.label.includes('申请')
+        ? '申请日'
+        : e.label.includes('期初')
+          ? '基准日'
+          : '结算日',
       counted: e.included,
       change: e.included ? money(e.signedAmount) : null,
       reason: e.reason,
@@ -81,6 +85,8 @@ export function callTool(state, name, args) {
 
 const SYS =
   '你是银行贷款凭证复核员。仅依据给定虚构原件与规则。最后用简洁自然的中文纯文本回复，不用标题、Markdown、表格或推理过程。先逐笔核对放还款银行记录和日期，再查是否提供覆盖六月全月的银行贷款明细及期末数。注意五月明细不能当成六月明细。先报凭证推算的本金与差额，再说明缺件或可否提交。共不超过100个汉字。';
+const SYS_EN =
+  'You are a loan reviewer. Use only the supplied synthetic evidence and rules. Reply in concise English plain text without headings, Markdown, tables or internal reasoning. Check the settlement dates and principal components of each draw and repayment, then verify the complete June bank statement and its closing balance. The May statement cannot cover June. Give the reconstructed principal and difference in units of CNY 10,000, then state what is missing or whether review may proceed. Use at most 60 words.';
 const models = ['direct', 'harness'];
 function parse(call) {
   if (typeof call !== 'string') return call ?? {};
@@ -90,20 +96,34 @@ function parse(call) {
     return null;
   }
 }
-async function ask(provider, context, { signal, controller }) {
+// Chat-compatible providers may put their scratch text directly inside content.
+// Only return the final text, never the selection turn or private provider metadata.
+function finalAnswer(content) {
+  if (typeof content !== 'string') return '';
+  const answer = content
+    .split(/<\/(?:think|thinking|analysis|reasoning)>/i)
+    .at(-1)
+    .split(/<(?:think|thinking|analysis|reasoning)(?:\s[^>]*)?>/i)[0];
+  return answer.trim();
+}
+
+async function ask(provider, context, { signal, controller, emit }, side, phase) {
   signal.throwIfAborted();
-  const before = Date.now();
   try {
+    emit('request', { side, phase });
+    const before = performance.now();
     const reply = await provider.complete({ ...context, signal });
     // Some providers can still deliver a response after cancellation.
     signal.throwIfAborted();
-    if (context.mode === 'none' && (!reply.content?.trim() || reply.tool_calls?.length))
+    const answer = context.mode === 'none' ? finalAnswer(reply.content) : '';
+    if (context.mode === 'none' && (!answer || reply.tool_calls?.length))
       throw Error('模型没有返回有效答复');
     const count = reply.usage;
     return {
       reply,
+      answer,
       stats: {
-        ms: Date.now() - before,
+        ms: Math.round(performance.now() - before),
         input: count?.prompt_tokens ?? null,
         output: count?.completion_tokens ?? null,
       },
@@ -119,18 +139,27 @@ async function runSide(provider, state, input, side, run) {
   const withTools = side === 'harness',
     trace = [],
     calls = [];
-  const instruction = withTools
-    ? ' 你必须使用一次原生函数调用。若有提款申请，优先按申请编号追查实际放款，否则查阅本息分项。一次只发出一个工具调用。禁止输出伪代码。再依据系统返回的独立复算结果作答。'
-    : '';
+  const instruction = run.english
+    ? ' Use one native function call. Trace the application ID to a settled draw if present, otherwise read the repayment breakdown. Do not write pseudocode. Use the independent reconciliation returned by the system to answer in English.'
+    : ' 你必须使用一次原生函数调用。若有提款申请，优先按申请编号追查实际放款，否则查阅本息分项。一次只发出一个工具调用。禁止输出伪代码。再依据系统返回的独立复算结果作答。';
   const messages = [
-    { role: 'system', content: SYS + instruction },
-    { role: 'user', content: input },
+    { role: 'system', content: (run.english ? SYS_EN : SYS) + (withTools ? instruction : '') },
+    {
+      role: 'user',
+      content:
+        input +
+        (run.english
+          ? '\n\nOutput language: English only. Explain the balance and the gap in English, in units of CNY 10,000. State whether review can proceed. Translate all Chinese terms.'
+          : ''),
+    },
   ];
   if (withTools) {
     const { reply, stats } = await ask(
       provider,
       { messages, tools: TOOLS.slice(0, 2), mode: 'required' },
       run,
+      side,
+      'select',
     );
     calls.push(stats);
     const requested = reply.tool_calls;
@@ -149,6 +178,16 @@ async function runSide(provider, state, input, side, run) {
     }));
     if (new Set(normalized.map((t) => t.id)).size !== normalized.length)
       throw Error('模型工具调用编号重复，无法匹配结果');
+    if (
+      normalized.some(
+        (t) =>
+          typeof t.id !== 'string' ||
+          typeof t.function.name !== 'string' ||
+          !/^[A-Za-z0-9_.:-]{1,160}$/.test(t.id) ||
+          !/^[A-Za-z0-9_-]{1,80}$/.test(t.function.name),
+      )
+    )
+      throw Error('模型工具调用格式不符');
     messages.push({
       role: 'assistant',
       content: reply.content || null,
@@ -156,9 +195,26 @@ async function runSide(provider, state, input, side, run) {
       ...(reply.geminiParts ? { geminiParts: reply.geminiParts } : {}),
     });
     for (const t of normalized) {
-      const args = parse(t.function.arguments),
-        name = t.function.name,
-        started = performance.now();
+      run.signal.throwIfAborted();
+      const args = parse(t.function.arguments);
+      const name = t.function.name;
+      // Do not serialize arbitrary model-produced properties from rejected calls.
+      const publicArgs = {};
+      if (
+        name === 'trace_drawdown' &&
+        typeof args?.application_id === 'string' &&
+        /^R-\d{1,38}$/.test(args.application_id)
+      )
+        publicArgs.application_id = args.application_id;
+      if (
+        name === 'read_loan_document' &&
+        typeof args?.document_id === 'string' &&
+        /^M\d{1,39}$/.test(args.document_id)
+      )
+        publicArgs.document_id = args.document_id;
+      const invocation = { source: 'model', name, args: publicArgs };
+      run.emit('tool-start', invocation);
+      const started = performance.now();
       let result,
         ok = true;
       try {
@@ -168,54 +224,90 @@ async function runSide(provider, state, input, side, run) {
         ok = false;
         result = { error: e.message };
       }
-      trace.push({
-        source: 'model',
+      const tool = {
+        ...invocation,
         id: t.id,
-        name,
-        args,
         ok,
         result,
         ms: +(performance.now() - started).toFixed(2),
-      });
+      };
+      trace.push(tool);
+      run.emit('tool-result', { tool });
       messages.push({ role: 'tool', tool_call_id: t.id, name, content: JSON.stringify(result) });
     }
     if (!trace.some((t) => t.ok)) throw Error('模型请求的工具均被拒绝，未使用未经核实的数据');
     // Never rely on the model to request the business checks or to approve anything.
+    const policy = { source: 'policy', name: 'reconcile_principal', args: {} };
+    run.emit('tool-start', policy);
+    const started = performance.now();
     const check = callTool(state, 'reconcile_principal', {});
-    trace.push({ source: 'policy', name: 'reconcile_principal', args: {}, ok: true, result: check });
+    const tool = {
+      ...policy,
+      ok: true,
+      result: check,
+      ms: +(performance.now() - started).toFixed(2),
+    };
+    trace.push(tool);
+    run.emit('tool-result', { tool });
+    const { eligible, canSubmit, approvalValid, issues } = audit(state);
+    run.emit('gate', {
+      eligible,
+      canSubmit,
+      approvalValid,
+      issues: issues.map((issue) => issue.code),
+    });
     messages.push({
       role: 'user',
-      content:
-        '强制独立复算结果：' +
-        JSON.stringify(check) +
-        '。以上复算结果为准。请只把本次的 calculated、gap 和 issues 转述成中文，不额外推测缺失材料。金额单位万元。若无问题说明可以提交。有整月明细时不要说缺明细。',
+      content: run.english
+        ? 'Mandatory independent reconciliation: ' +
+          JSON.stringify(check) +
+          '. Answer in English using only calculated, gap and issues. Amounts are in units of CNY 10,000. If no issues remain, say review may proceed. Do not infer other missing records or ask for an available monthly statement. Translate all terms. Use English only.'
+        : '强制独立复算结果：' +
+          JSON.stringify(check) +
+          '。以上复算结果为准。请只把本次的 calculated、gap 和 issues 转述成中文，不额外推测缺失材料。金额单位万元。若无问题说明可以提交。有整月明细时不要说缺明细。',
     });
   }
-  const { reply, stats } = await ask(provider, { messages, tools: [], mode: 'none' }, run);
+  const { answer, stats } = await ask(
+    provider,
+    { messages, tools: [], mode: 'none' },
+    run,
+    side,
+    withTools ? 'explain' : 'answer',
+  );
   calls.push(stats);
-  return { answer: reply.content.trim(), trace, calls };
+  run.signal.throwIfAborted();
+  run.emit('answer', { side, answer });
+  return { answer, trace, calls };
 }
-export async function compare(provider, state, signal = AbortSignal.timeout(85000)) {
+export async function compare(
+  provider,
+  state,
+  signal = AbortSignal.timeout(85000),
+  { runId = crypto.randomUUID(), emit = () => {}, english = false } = {},
+) {
   const input = inputFor(state);
   const start = Date.now();
+  const before = performance.now();
   // A paired experiment is unusable if either side fails. Stop the sibling
   // request and prevent any subsequent calls without aborting the caller.
   const controller = new AbortController();
-  const run = { controller, signal: AbortSignal.any([signal, controller.signal]) };
+  const run = { controller, signal: AbortSignal.any([signal, controller.signal]), emit, english };
   const [direct, harness] = await Promise.all(
     models.map((side) => runSide(provider, state, input, side, run)),
   ).catch((error) => {
     controller.abort(error);
     throw error;
   });
+  const inputHash = await fingerprint(input);
+  signal.throwIfAborted();
   return {
     schema: 1,
-    runId: crypto.randomUUID(),
+    runId,
     at: new Date(start).toISOString(),
-    elapsed: Date.now() - start,
+    elapsed: Math.round(performance.now() - before),
     provider: provider.name,
     model: provider.model,
-    inputHash: await fingerprint(input),
+    inputHash,
     documents: state.docs.map((d) => d.id),
     direct,
     harness,

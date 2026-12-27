@@ -5,7 +5,7 @@ export async function build() {
   const dist = new URL('dist/', root);
   await mkdir(new URL('src/', dist), { recursive: true });
   await cp(new URL('public/', root), dist, { recursive: true });
-  for (const file of ['case', 'ledger', 'materials']) {
+  for (const file of ['case', 'ledger', 'materials', 'live', 'agent']) {
     const path = 'src/' + file + '.js';
     await copyFile(new URL(path, root), new URL(path, dist));
   }

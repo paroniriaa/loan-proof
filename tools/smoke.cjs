@@ -1,11 +1,9 @@
-// Browser regression check for a running local server or published Pages URL.
-// Use a clean Playwright context; no installed-browser profiles or credentials.
+// Exercise a running server with real model requests in a clean browser context.
 const { chromium } = require('playwright');
-const { strict: assert } = require('node:assert');
+const assert = require('node:assert/strict');
 const { mkdirSync } = require('node:fs');
 const base = process.argv[2] || 'http://127.0.0.1:8787/';
-const tag = new URL(base).hostname.split('.')[0];
-const out = 'artifacts/' + tag;
+const out = 'artifacts/' + new URL(base).hostname.split('.')[0];
 mkdirSync(out, { recursive: true });
 (async () => {
   const browser = await chromium.launch({
@@ -14,71 +12,147 @@ mkdirSync(out, { recursive: true });
   });
   try {
     const p = await browser.newPage({ viewport: { width: 1360, height: 765 }, locale: 'zh-CN' });
+    p.setDefaultTimeout(15000);
     const errors = [],
       responses = [],
-      runs = [];
-    p.on('pageerror', (e) => {
-      errors.push(e.message);
-      console.error(e.message);
-    });
-    p.on('requestfailed', (req) =>
-      console.log('failed request', req.url().split('?')[0], req.failure()?.errorText),
-    );
-    p.on('response', async (res) => {
-      if (res.url().includes('/api/')) {
-        if (res.request().method() === 'OPTIONS') return;
-        responses.push(res.status());
-        if (res.url().endsWith('/review') && res.ok()) {
-          const body = await res.json();
-          assert(body.harness.trace.some((t) => t.ok && t.source === 'model'));
-          assert(body.harness.trace.some((t) => t.ok && t.source === 'policy'));
-          runs.push(body);
-          console.log(
-            'review',
-            res.headers()['x-run-cache'] || 'local',
-            body.harness.trace.map((t) => t.name).join(' → '),
-            body.harness.answer,
-          );
-        }
-      }
-      if (res.status() >= 400) console.log('http', res.status(), res.url().split('?')[0]);
+      runs = [],
+      bodies = [];
+    p.on('pageerror', (err) => errors.push(err.message));
+    p.on('response', (res) => {
+      if (!res.url().includes('/api/') || res.request().method() === 'OPTIONS') return;
+      responses.push(res.status());
+      if (!res.url().endsWith('/live')) return;
+      bodies.push(
+        res
+          .text()
+          .then((body) => {
+            assert.equal(res.status(), 200, body.slice(0, 150));
+            assert.match(res.headers()['content-type'], /ndjson/);
+            assert.match(res.headers()['cache-control'], /no-store/);
+            const events = body
+              .trim()
+              .split('\n')
+              .map((line) => JSON.parse(line));
+            const run = events.at(-1).run;
+            assert.equal(events.at(-1).type, 'done');
+            assert.equal(events[0].runId, run.runId);
+            assert.deepEqual(
+              events.slice(1, 3).map((e) => [e.type, e.side, e.phase]),
+              [
+                ['request', 'direct', 'answer'],
+                ['request', 'harness', 'select'],
+              ],
+            );
+            assert(events.filter((e) => e.type === 'tool-result').length >= 2);
+            assert.equal(events.filter((e) => e.type === 'gate').length, 1);
+            assert.equal(events.filter((e) => e.type === 'answer').length, 2);
+            assert(!runs.some((r) => r.runId === run.runId));
+            assert.equal(run.model, runs[0]?.model || run.model);
+            assert(run.harness.trace.some((t) => t.ok && t.source === 'model'));
+            assert(run.harness.trace.some((t) => t.ok && t.source === 'policy'));
+            runs.push(run);
+            console.log(
+              'live',
+              run.model,
+              run.runId.slice(0, 8),
+              run.inputHash.slice(0, 8),
+              events.map((e) => e.type + '@' + e.ms).join(' '),
+            );
+          })
+          .catch((e) => {
+            errors.push(e.message);
+            console.log('stream error', e.message);
+          }),
+      );
     });
     const button = (act) => p.locator('[data-action="' + act + '"]:visible').last();
-    const click = async (act) => button(act).click({ timeout: 15000 });
-    async function ready(act, expect, shot) {
-      await p.waitForFunction(
-        (a) =>
-          (document.querySelector('[data-action="' + a + '"]:enabled') &&
-            document.querySelector('main .primary:enabled')) ||
-          (document.querySelector('[data-action="retry"]') &&
-            !document.body.innerText.includes('正在核对版本')),
-        act,
-        { timeout: 99000 },
-      );
+    const click = (act) => button(act).click();
+    const shot = async (name) => {
+      const width = await p.evaluate(() => document.documentElement.scrollWidth - innerWidth);
+      assert(width <= 1, name + ' overflow ' + width);
+      if (await p.locator('dialog[open]').count())
+        assert(await p.locator('dialog').evaluate((d) => d.scrollWidth <= d.clientWidth + 1), name);
+      await p.screenshot({ path: out + '/' + name + '.png', fullPage: true });
+    };
+    const wait = async (act) => {
+      await p.waitForSelector('main [data-action="' + act + '"]:enabled, main .error', {
+        timeout: 99000,
+      });
+      if (await p.locator('.error').count()) throw Error(await p.locator('main').innerText());
+    };
+    const ready = async (act, expected, name) => {
+      await wait(act);
+      await Promise.all(bodies);
+      assert.deepEqual(errors, []);
       const text = await p.locator('main').innerText();
-      if (!(await button(act).count()) || !(await button(act).isEnabled())) throw Error(text);
-      if (expect) assert(text.includes(expect), text);
-      const label = await p.locator('#source').innerText();
-      assert(!label.includes('回放'), label);
-      console.log(
-        shot,
-        label,
-        (await p.locator('h1').innerText()).trim(),
-        (await p.locator('.figure strong').allTextContents()).join('/'),
-      );
-      await p.screenshot({ path: out + '/' + shot + '.png', fullPage: true });
+      if (expected) assert(text.includes(expected), text);
+      assert(!/缓存|回放|Recording|cache/i.test(await p.locator('#source').innerText()));
+      if (!(await p.locator('.stop').count())) {
+        assert.equal(await p.locator('.timeline li.finished').count(), 4);
+        assert.equal(await p.locator('.direct blockquote').innerText(), runs.at(-1).direct.answer);
+        assert.equal(
+          await p.locator('.timeline li:last-child span').innerText(),
+          runs.at(-1).harness.answer,
+        );
+      }
+      console.log(name, await p.locator('.figure strong').allTextContents());
+      await shot(name);
+    };
+    await p.goto(base, { waitUntil: 'networkidle', timeout: 40000 });
+    await p.waitForSelector('.hero');
+    await shot('home');
+    for (const i of [0, 1, 2, 3]) {
+      await p.locator('[data-index="' + i + '"]').click();
+      if (i === 3) continue;
+      await click('sample');
+      assert(await p.locator('dialog .original').count());
+      assert.equal(await p.locator('dialog [data-action="evidence"]').count(), 0);
+      await click('close');
     }
-    await p.goto(base, { waitUntil: 'domcontentloaded', timeout: 40000 });
-    await ready('addReceipt', '3,000', '01');
-    await click('evidence');
-    assert((await p.locator('dialog').innerText()).includes('申请日'));
-    await click('logs');
-    assert((await p.locator('dialog').innerText()).includes('reconcile_principal'));
-    await p.screenshot({ path: out + '/trace.png' });
+    await click('language');
+    assert.equal(await p.locator('html').getAttribute('lang'), 'en');
+    assert((await p.locator('#stack').innerText()).includes('Tech stack'));
+    await p.setViewportSize({ width: 390, height: 844 });
+    await shot('home-en');
+    await click('language');
+    await shot('home-cn');
+    await p.setViewportSize({ width: 1360, height: 765 });
+    await p.locator('.cta a.primary').click();
+    await wait('start');
+    assert.equal(await p.locator('.figure,blockquote,.timeline .finished').count(), 0);
     await click('docs');
     await p.locator('[data-id="M05"]').click();
     assert((await p.locator('dialog .original').innerText()).includes('利息 30 万元'));
     await click('close');
+    await click('logs');
+    assert(!/3,000|R-629/.test(await p.locator('dialog').innerText()));
+    await click('close');
+    assert.deepEqual(responses, []);
+    await shot('ready');
+    await click('start');
+    await p.waitForSelector('.timeline .running, .timeline .finished, .error');
+    await shot('running');
+    await p.waitForSelector('.timeline .finished, .error', { timeout: 90000 });
+    await shot('progress');
+    await ready('addReceipt', '3,000', '01');
+    await click('evidence');
+    assert((await p.locator('dialog').innerText()).includes('申请日'));
+    await click('logs');
+    const log = await p.locator('dialog').innerText();
+    assert(
+      log.includes('reconcile_principal') &&
+        log.includes(runs[0].runId) &&
+        log.includes('本轮事件'),
+    );
+    await shot('trace');
+    await click('language');
+    assert((await p.locator('dialog').innerText()).includes('Run timeline'));
+    await click('language');
+    await click('close');
+    await click('retry');
+    await ready('addReceipt', '500', '01b');
+    assert.equal(runs.length, 2);
+    assert.equal(runs[0].inputHash, runs[1].inputHash);
     await click('addReceipt');
     await ready('trySubmit', '暂不能提交', '02');
     await click('trySubmit');
@@ -100,43 +174,57 @@ mkdirSync(out, { recursive: true });
     await ready('partial', '跨期待核', '07');
     await click('partial');
     await ready('july', '3,480', '08');
-    assert((await p.locator('.figure strong').last().innerText()) === '20');
+    assert.equal(await p.locator('.figure strong').last().innerText(), '20');
     await p.setViewportSize({ width: 390, height: 844 });
     await click('reset');
-    await ready('addReceipt', '3,000', 'mobile');
-    assert(await p.evaluate(() => document.documentElement.scrollWidth <= 390));
+    await wait('start');
+    await click('language');
+    await shot('ready-en-mobile');
+    await click('start');
+    await ready('addReceipt', 'Submission blocked', 'mobile');
+    const english = runs.at(-1);
+    console.log('English answers', english.direct.answer, english.harness.answer);
+    assert.match(english.direct.answer, /[a-z]{4}/i);
+    assert.match(english.harness.answer, /[a-z]{4}/i);
     await click('evidence');
+    await shot('mobile-evidence');
     await click('logs');
-    assert(
-      await p.evaluate(
-        () =>
-          document.querySelector('dialog').scrollWidth <=
-          document.querySelector('dialog').clientWidth + 1,
-      ),
-    );
+    await shot('mobile-trace');
     await click('close');
+    await click('language');
+    assert.equal(await p.locator('.direct blockquote').innerText(), english.direct.answer);
     await click('source');
     await click('replay');
-    await p.waitForFunction(() => document.querySelector('#source').textContent.includes('回放'));
-    assert.equal(runs.length, 5);
-    assert.deepEqual(
-      runs.map((b) => b.harness.trace.at(-1).result.calculated),
-      ['3,000', '3,500', '3,500', '3,000', '3,480'],
+    await p.waitForFunction(
+      () =>
+        document.querySelector('#source').textContent.includes('回放') &&
+        document.querySelector('.judgment'),
     );
-    assert(responses.every((x) => x === 200) && responses.length >= 14);
+    await click('reset');
+    await wait('start');
+    assert.equal(await p.locator('.judgment').count(), 0);
+    await p.locator('.brand').click();
+    await p.waitForSelector('.hero');
+    assert.equal(runs.length, 8);
+    assert.deepEqual(
+      runs.map((r) => r.harness.trace.at(-1).result.calculated),
+      ['3,000', '3,000', '3,500', '3,500', '3,500', '3,000', '3,480', '3,000'],
+    );
+    assert.deepEqual(responses, Array(11).fill(200));
     assert.deepEqual(errors, []);
     console.log(
       'PASS',
       responses.length,
-      'responses',
+      'backend responses,',
       runs.length,
-      'comparisons',
-      runs.map((r) => r.model + ' ' + r.runId.slice(0, 8)).join(', '),
+      'unique live comparisons,',
+      runs.length * 3,
+      'generation calls.',
     );
   } finally {
     await browser.close();
   }
-})().catch((e) => {
-  console.error(e);
+})().catch((err) => {
+  console.error(err);
   process.exitCode = 1;
 });

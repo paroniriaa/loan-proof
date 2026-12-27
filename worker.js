@@ -1,5 +1,5 @@
 import { handle } from './src/api.js';
-import { resolveCase, fingerprint, inputFor } from './src/case.js';
+import { resolveCase } from './src/case.js';
 import { gemini } from './server/gemini.js';
 
 const ORIGIN = 'https://paroniriaa.github.io';
@@ -8,6 +8,7 @@ const ROUTES = new Map([
   ['/api/health', 'GET'],
   ['/api/case', 'POST'],
   ['/api/review', 'POST'],
+  ['/api/live', 'POST'],
 ]);
 const MAX_BODY = 1024;
 
@@ -91,7 +92,7 @@ async function readBody(request) {
   return new TextDecoder('utf-8', { fatal: true }).decode(bytes.subarray(0, offset));
 }
 
-async function dispatch(request, env, ctx) {
+async function dispatch(request, env) {
   const url = new URL(request.url);
   const method = ROUTES.get(url.pathname);
   if (!method || url.search) return error(404, '不存在的接口');
@@ -100,8 +101,8 @@ async function dispatch(request, env, ctx) {
       status: 204,
       headers: {
         'Access-Control-Allow-Methods': method + ', OPTIONS',
-        'Access-Control-Allow-Headers': 'Content-Type',
-        'Access-Control-Max-Age': '600',
+        'Access-Control-Allow-Headers': 'Content-Type, Accept-Language, Cache-Control, Pragma',
+        'Access-Control-Max-Age': '0',
       },
     });
   }
@@ -115,64 +116,50 @@ async function dispatch(request, env, ctx) {
     return error(415, '需要 JSON 请求');
   }
   if (Number(request.headers.get('Content-Length')) > MAX_BODY) return error(413, '请求过长');
-  let state, body;
+  let body;
   try {
     body = await readBody(request);
     if (body === null) return error(413, '请求过长');
     const data = JSON.parse(body);
     if (Object.keys(data).length !== 1) throw Error();
-    ({ state } = resolveCase(data.actions));
+    resolveCase(data.actions);
   } catch {
     return error(400, '不接受此操作或材料版本');
   }
-  const internal = new Request(url.href, { method, body, signal: request.signal });
-  if (url.pathname === '/api/case') return handle(internal, provider);
-
-  // Only the public synthetic input is shared. Approval state isn't model
-  // input and is always computed separately via /api/case.
-  const key = await fingerprint(
-    JSON.stringify([env.CF_VERSION_METADATA?.id, provider.name, provider.model, inputFor(state)]),
-  );
-  const cache = globalThis.caches?.default;
-  const cacheKey = new Request(url.origin + '/_reviews/' + key);
-  const hit = await cache?.match(cacheKey).catch(() => undefined);
-  if (hit?.status === 200) {
-    const headers = new Headers(hit.headers);
-    headers.set('X-Run-Cache', 'hit');
-    return new Response(hit.body, { headers });
+  // Both review routes spend model quota on every request, including reruns.
+  if (url.pathname !== '/api/case' && !(await env.REVIEW_LIMIT.limit({ key: ip })).success)
+    return limited();
+  const headers = { 'Content-Type': 'application/json' };
+  if (url.pathname === '/api/live') {
+    headers['Accept-Language'] = request.headers.get('Accept-Language') === 'en' ? 'en' : 'zh';
   }
-  // Only cold reviews spend model quota. This is a per-location guard,
-  // not a global usage counter. Keep the account on Workers Free.
-  if (!(await env.REVIEW_LIMIT.limit({ key: ip })).success) return limited();
-  const result = await handle(internal, provider);
-  result.headers.set('X-Run-Cache', 'miss');
-  if (result.status === 200 && cache) {
-    const copy = result.clone();
-    copy.headers.set('Cache-Control', 'public, max-age=1200');
-    ctx.waitUntil(cache.put(cacheKey, copy).catch(() => {}));
-  }
-  return result;
+  const internal = new Request(url.href, { method, body, headers, signal: request.signal });
+  return handle(internal, provider);
 }
 
 export default {
-  async fetch(request, env, ctx) {
+  async fetch(request, env) {
     // CORS scopes browser access by origin. CLI requests still pass all limits.
     const origin = request.headers.get('Origin');
-    if (origin !== null && origin !== ORIGIN) return error(403, '不支持此来源');
     let response;
     try {
-      response = await dispatch(request, env, ctx);
+      response =
+        origin !== null && origin !== ORIGIN
+          ? error(403, '不支持此来源')
+          : await dispatch(request, env);
     } catch {
       response = error(503, '核验服务暂不可用');
     }
     const headers = new Headers(response.headers);
-    headers.set('Cache-Control', 'no-store');
+    const streaming = headers.get('Content-Type')?.includes('ndjson');
+    headers.set('Cache-Control', streaming ? 'no-store, no-transform' : 'no-store');
     headers.set('X-Content-Type-Options', 'nosniff');
     headers.set('Vary', 'Origin');
     if (origin === ORIGIN) {
       headers.set('Access-Control-Allow-Origin', origin);
-      headers.set('Access-Control-Expose-Headers', 'X-Run-Cache, Retry-After');
+      headers.set('Access-Control-Expose-Headers', 'Retry-After');
     }
+    // Preserve the original stream and its cancel callback. Never clone or drain it.
     return new Response(response.body, { status: response.status, headers });
   },
 };

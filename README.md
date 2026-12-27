@@ -1,14 +1,20 @@
 # Loan Proof · 融资材料核验
 
-[打开在线演示](https://paroniriaa.github.io/loan-proof/)　·　[后端状态](https://loan-proof-api.paroniriaa.workers.dev/api/health)　·　[业务规则](src/ledger.js)　·　[自动化测试](test/)
+[中英项目介绍](https://paroniriaa.github.io/loan-proof/)　·　[进入实时演示](https://paroniriaa.github.io/loan-proof/#demo)　·　[后端状态](https://loan-proof-api.paroniriaa.workers.dev/api/health)　·　[业务规则](src/ledger.js)　·　[自动化测试](test/)
 
 同一模型读同一批虚构贷款材料。左栏保留模型直接回答，右栏让模型查阅原件、追查放款，再用独立规则重算本金并控制复核。两边都可能把金额算对。试着在缺少完整月结明细时点一次提交。
 
-![实际页面，金额一致但缺少整月明细](docs/reconciliation.png)
+![Loan Proof 双语项目介绍与交互流程](docs/overview.png)
+
+### Live comparison
+
+[Open the showcase](https://paroniriaa.github.io/loan-proof/) and choose **EN**. Explore the sample extracts, tool boundaries, review gates and stack, then [open the live demo](https://paroniriaa.github.io/loan-proof/#demo) and select **Start both live runs**. The same model receives one shared question, six synthetic records and the same accounting rules. Follow the real tool calls and independent policy checks on the right. Each rerun starts fresh. Switching languages preserves the current run, original documents and raw replies.
+
+![核验页面，金额一致但缺少整月明细](docs/reconciliation.png)
 
 ### 两分钟体验
 
-1. 从送审稿和台账的 3,500 万开始。打开「查看依据」，检查 530 万的还款中有多少是本金。
+1. 打开「实时演示」，点「同时开始实时推理」。观察两边的返回顺序。右侧按时间列出模型查流水、程序复算、提交检查和模型解释。打开「查看依据」，检查 530 万的还款中有多少是本金。
 2. 补入放款回单。差额归零后点「试着提交复核」。检查缺失的材料、留存的草稿与实际创建的复核任务数。
 3. 补齐六月明细，模拟复核人签认。撤下刚才那份明细，看旧签认是否仍适用于新版。
 4. 在「操作记录」中试试七月结算和 480 万部分放款。点「调用日志」检查模型选择的函数、参数、返回、原答、统计和同一份输入的指纹。
@@ -19,7 +25,9 @@
 - [模型工具](src/agent.js) **trace_drawdown** 按申请编号查实际放款，**read_loan_document** 按授权材料编号返回原件。服务端验证参数和访问范围，拒绝不在清单内的动作。**reconcile_principal** 是每次强制执行的程序步骤，日志与模型选择分开记录。
 - [规则引擎](src/ledger.js)按明确格式解析文本，使用整数分，区分申请、结算、本金和利息，校验主体、覆盖期、同流水冲突和重复记录。月结明细作为独立核对依据。大模型没有提交或签认权限，原始回答可能错误。页面对部分明显的文本矛盾提供提示，最终状态依赖规则。
 - [后端](worker.js)只接受有限的操作序列，重新构造版本，拒绝上传实际文件、任意提示和自报审批结果。浏览器使用同一规则独立核对服务器结果。状态由动作历史重建，刷新后重置。角色、内部任务和签认属模拟，没有向外发件，也没有正式身份认证和持久化审计。
-- 云端 Workers AI 默认使用 GLM-4.7-Flash。模型名和运行编号见页面。相同输入可复用本次会话记录，边缘节点缓存约 20 分钟，界面会显示来源。设置按节点、按 IP 限流。若连接或模型失败，可以手动选择「实测回放」。[回放记录](public/runs/)来自本地 Qwen3-4B 的真实调用，每次仍重算规则。模型原答不会被预设文案替换。
+- 云端 Workers AI 默认使用 GLM-4.7-Flash。首页和演示准备页不调用模型。点击启动、实时重跑和修改材料都会并发发起两路模型请求，后端和浏览器不缓存推理结果。点试提交和签认时只检查业务状态，保留该版的原始模型记录。每个节点按 IP 每分钟限制 12 次模型对照和 60 次 API 请求。若连接或模型失败，可手动选择「实测回放」。[回放记录](public/runs/)来自本地 Qwen3-4B 的真实调用，只重算规则，重置后恢复实时模式。
+- [流式接口](src/api.js) 接收 `POST /api/live` 与单字段 JSON `{"actions":[]}`，以 NDJSON 逐条返回启动、请求、工具调用及结果、提交检查、模型答复和最终记录。每条事件有运行编号和从服务器启动本轮起算的毫秒数。直接答复到达即显示。同一时刻完成的右侧检查按先后依次展开，行间留出 480 毫秒阅读间隔。系统启用减少动态效果时无间隔。原始时间不受影响。
+- [浏览器校验](src/live.js) 检查事件顺序、运行编号、输入指纹、实时回答与最终记录的一致性，并按原件重新执行工具。若流中断或数据不一致，阻止流转并允许手动重试。语言切换不重启任务。新一轮按所选语言请求模型作答，原始材料始终为中文。输入指纹仅覆盖共同的业务问题、规则和材料，不包括语言指令与两路各自的工具设置。
 
 ### 本地运行
 
@@ -36,7 +44,7 @@ node server/local.js
 llama-server -m Qwen3-4B-Q4_K_M.gguf --alias Qwen3-4B-Q4_K_M --host 127.0.0.1 --port 18467 -c 16384 -np 2 --jinja --reasoning off --no-webui
 ~~~
 
-也可在**服务端**设置 LLM_BASE_URL、LLM_MODEL 和 LLM_KEY 切换至支持原生工具调用的 OpenAI 兼容接口，或设置 GEMINI_API_KEY 和可选的 GEMINI_MODEL 使用 [Gemini 适配器](server/gemini.js)。不要把密钥写进前端或 Git。缺少模型时可以从右上角「模型与规则」进入实测回放。
+也可在**服务端**设置 LLM_BASE_URL、LLM_MODEL 和 LLM_KEY 切换至支持原生工具调用的 OpenAI 兼容接口，或设置 GEMINI_API_KEY 和可选的 GEMINI_MODEL 使用 [Gemini 适配器](server/gemini.js)。不要把密钥写进前端或 Git。缺少模型时可以点击演示页左上角模型名称，从「模型与规则」进入实测回放。
 
 ### 自行部署
 
@@ -49,6 +57,7 @@ llama-server -m Qwen3-4B-Q4_K_M.gguf --alias Qwen3-4B-Q4_K_M --host 127.0.0.1 --
 完整的浏览器走查使用单独安装的 Playwright 与 Chromium，可用 CHROME_PATH 指定本机 Chrome。浏览器测试会触发真实推理，可能消耗当前服务商的配额。
 
 ~~~sh
+node tools/ui-check.cjs
 node tools/smoke.cjs
 node tools/smoke.cjs https://paroniriaa.github.io/loan-proof/
 ~~~
