@@ -306,3 +306,26 @@ test('the explanation icon follows the gate even when the answer contradicts it'
     /凭证推算为 3,000 万元/,
   );
 });
+
+test('a wrong stated gap is flagged even if the principal and submission decision are correct', () => {
+  const { result } = resolveCase([]);
+  const short =
+    'Reconstructed balance 3,000. Review draft 3,500. Gap 50. June statement missing. Cannot proceed.';
+  assert.match(warning(short, result, true), /verified gap is 500/);
+  assert.match(
+    warning('推算余额3,000万元，送审差额50万元。', result),
+    /凭证与送审稿差额为 500 万元/,
+  );
+  assert.match(warning('Gap 50.', resolveCase(ROUTES.partial).result, true), /verified gap is 20 /);
+  for (const text of [
+    'The gap is 5 million.',
+    'Gap 500. June statement missing.',
+    'The gap is CNY 5,000,000.',
+    '六月明细缺失。差额500万元。',
+    'Gap: 500 × CNY 10,000.',
+    '差额为5000000元。',
+    'If the gap is 0, review may proceed.',
+  ])
+    assert.equal(warning(text, result, true), '', text);
+  assert.equal(warning('Gap 0.', completed.result, true), '');
+});

@@ -138,6 +138,19 @@ export function warning(answer, result, en = false, side = 'direct') {
         ? `Reconstructed principal is ${money(result.calculated)} × CNY 10,000`
         : `凭证推算为 ${money(result.calculated)} 万元`,
     );
+  // A misstated principal already explains the associated gap. Otherwise
+  // check explicit differences, including short replies in the requested unit.
+  else if (result.gap != null) {
+    const gap = assertions.match(
+      /(?:差额|差异|\bgap\b|\bdifference\b)\s*(?:为|是|is|of|[:：=])?\s*(\d+(?:\.\d+)?)\s*(万元?|×\s*(?:CNY\s*)?10000|CNY\s*10000|million\b|mn\b|m\b|(?=[。；，,;!?]|[.](?:\s|。|$)|$))/i,
+    );
+    if (gap && Math.round(+gap[1] * (/^m/i.test(gap[2]) ? 1e8 : 1e6)) !== Math.abs(result.gap))
+      flags.push(
+        en
+          ? `The verified gap is ${money(result.gap)} × CNY 10,000`
+          : `凭证与送审稿差额为 ${money(result.gap)} 万元`,
+      );
+  }
   const wronglyAllowed =
     (result.eligible ?? result.canSubmit) === false &&
     /(?:^|[。；，,.;:!])(?:(?:可以|可|允许)提交|(?:it|this|thecase)?(?:canbesubmitted|eligibleforsubmission|readyforreview)|submissionisallowed|reviewmayproceed)/i.test(

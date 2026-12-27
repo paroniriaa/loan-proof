@@ -35,6 +35,13 @@ mkdirSync(out, { recursive: true });
               .split('\n')
               .map((line) => JSON.parse(line));
             const run = events.at(-1).run;
+            if (events.at(-1).type === 'error')
+              console.log(
+                'Incomplete stream',
+                events[0].runId,
+                events.map((e) => e.type + '@' + e.ms),
+                events.at(-1).code,
+              );
             assert.equal(events.at(-1).type, 'done');
             assert.equal(events[0].runId, run.runId);
             assert.deepEqual(
@@ -79,7 +86,10 @@ mkdirSync(out, { recursive: true });
       await p.waitForSelector('main [data-action="' + act + '"]:enabled, main .error', {
         timeout: 99000,
       });
-      if (await p.locator('.error').count()) throw Error(await p.locator('main').innerText());
+      if (await p.locator('.error').count()) {
+        await Promise.all(bodies);
+        throw Error(await p.locator('main').innerText());
+      }
     };
     const ready = async (act, expected, name) => {
       await wait(act);
