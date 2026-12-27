@@ -9,7 +9,8 @@ const assert = require('node:assert/strict');
   try {
     const p = await browser.newPage({ viewport: { width: 1280, height: 768 } });
     p.setDefaultTimeout(7000);
-    const errors = [];
+    const errors = [],
+      selected = [];
     p.on('pageerror', (e) => errors.push(e.message));
     const click = (act) =>
       p
@@ -22,6 +23,7 @@ const assert = require('node:assert/strict');
       release = Promise.withResolvers();
     await p.route('**/api/**', async (route) => {
       calls++;
+      selected.push(route.request().headers()['x-loan-model']);
       if (!route.request().url().endsWith('/live')) return route.abort();
       switch (++count) {
         case 1:
@@ -40,7 +42,7 @@ const assert = require('node:assert/strict');
                 ms: 0,
                 runId: 'interrupted',
                 model: 'fixture',
-                provider: 'fixture',
+                provider: 'Gemini',
               }) + '\n',
           });
       }
@@ -67,17 +69,35 @@ const assert = require('node:assert/strict');
       await click('language');
     }
     assert.equal(calls, 0);
+    const remote = !!(await p.locator('#model-choice').count());
+    if (remote) assert.equal(await p.locator('#model-choice').inputValue(), 'gemini');
     await click('start');
     await pending.promise;
+    assert.equal(await p.locator('#model-choice').count(), 0);
+    await p.waitForFunction(() => parseInt(document.getElementById('elapsed').textContent) >= 1);
     await click('language');
     assert.equal(count, 1);
-    await click('reset');
-    release.resolve();
-    await p.waitForSelector('[data-action="start"]');
-    assert.equal(await p.locator('.error,.judgment,blockquote').count(), 0);
-    await click('start');
+    if (remote) {
+      assert.equal(await p.locator('#switch-model').isVisible(), false);
+      await p.waitForSelector('#switch-model:visible', { timeout: 12000 });
+      assert.match(await p.locator('#switch-model').innerText(), /GLM/);
+      await click('switchModel');
+      release.resolve();
+    } else {
+      await click('reset');
+      release.resolve();
+      assert.equal(await p.locator('#elapsed').count(), 0);
+      await p.waitForSelector('[data-action="start"]');
+      assert.equal(await p.locator('.error,.judgment,blockquote').count(), 0);
+      await click('start');
+    }
     await p.waitForSelector('.error');
     assert.match(await p.locator('.error').innerText(), /minute/);
+    assert.equal(await p.locator('#elapsed').count(), 0);
+    if (remote) {
+      assert.equal(await p.locator('#model-choice').inputValue(), 'glm');
+      await p.locator('#model-choice').selectOption('gemini');
+    }
     await click('retry');
     await p.waitForSelector('.error');
     assert.match(await p.locator('.error').innerText(), /verified/);
@@ -91,6 +111,7 @@ const assert = require('node:assert/strict');
     await p.waitForSelector('[data-action="start"]');
     assert.equal(await p.locator('html').getAttribute('lang'), 'en');
     assert.equal(calls, 3);
+    assert.deepEqual(selected, remote ? ['gemini', 'glm', 'gemini'] : Array(3).fill(undefined));
     assert.deepEqual(errors, []);
     console.log(
       'PASS 60 layout checks, no automatic inference, cancellation, 429, truncated stream, explicit playback, reset and language persistence.',

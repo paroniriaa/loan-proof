@@ -3,7 +3,8 @@ const { chromium } = require('playwright');
 const assert = require('node:assert/strict');
 const { mkdirSync } = require('node:fs');
 const base = process.argv[2] || 'http://127.0.0.1:8787/';
-const out = 'artifacts/' + new URL(base).hostname.split('.')[0];
+const useGlm = process.argv[3] === 'glm';
+const out = 'artifacts/' + new URL(base).hostname.split('.')[0] + (useGlm ? '-glm' : '');
 mkdirSync(out, { recursive: true });
 (async () => {
   const browser = await chromium.launch({
@@ -88,7 +89,27 @@ mkdirSync(out, { recursive: true });
       if (expected) assert(text.includes(expected), text);
       assert(!/缓存|回放|Recording|cache/i.test(await p.locator('#source').innerText()));
       if (!(await p.locator('.stop').count())) {
-        assert.equal(await p.locator('.timeline li.finished').count(), 4);
+        assert.equal(
+          await p.locator('.timeline li.finished').count(),
+          runs.at(-1).harness.trace.length + 2,
+        );
+        const pass = ['04', '05'].includes(name);
+        const explaining = p.locator('.timeline li:last-child');
+        assert(
+          await explaining.evaluate(
+            (li, expected) => li.classList.contains(expected),
+            pass ? 'passed' : 'attention',
+          ),
+        );
+        const icon = explaining.locator('i[role="img"]');
+        assert.equal(
+          await icon.evaluate((i) => getComputedStyle(i).backgroundColor),
+          pass ? 'rgb(228, 244, 238)' : 'rgb(255, 218, 89)',
+        );
+        assert.match(
+          await icon.getAttribute('aria-label'),
+          pass ? /可提交复核|已签认/ : /不可提交|Submission blocked/,
+        );
         assert.equal(await p.locator('.direct blockquote').innerText(), runs.at(-1).direct.answer);
         assert.equal(
           await p.locator('.timeline li:last-child span').innerText(),
@@ -128,6 +149,11 @@ mkdirSync(out, { recursive: true });
     assert(!/3,000|R-629/.test(await p.locator('dialog').innerText()));
     await click('close');
     assert.deepEqual(responses, []);
+    const cloud = !!(await p.locator('#model-choice').count());
+    if (cloud) {
+      assert.equal(await p.locator('#model-choice').inputValue(), 'gemini');
+      if (useGlm) await p.locator('#model-choice').selectOption('glm');
+    }
     await shot('ready');
     await click('start');
     await p.waitForSelector('.timeline .running, .timeline .finished, .error');
@@ -135,6 +161,7 @@ mkdirSync(out, { recursive: true });
     await p.waitForSelector('.timeline .finished, .error', { timeout: 90000 });
     await shot('progress');
     await ready('addReceipt', '3,000', '01');
+    if (cloud) assert.equal(runs[0].provider, useGlm ? 'Workers AI' : 'Gemini');
     await click('evidence');
     assert((await p.locator('dialog').innerText()).includes('申请日'));
     await click('logs');
@@ -164,6 +191,11 @@ mkdirSync(out, { recursive: true });
     await ready('sign', '可提交复核', '04');
     await click('sign');
     await ready('withdraw', '已签认', '05');
+    if (cloud && !useGlm) {
+      // Four comparisons = twelve Gemini requests. Respect free-tier RPM.
+      console.log('Waiting for the next free-tier window');
+      await new Promise((resolve) => setTimeout(resolve, 62000));
+    }
     await click('withdraw');
     await ready('july', '旧签认不适用', '06');
     await click('history');
@@ -200,12 +232,15 @@ mkdirSync(out, { recursive: true });
         document.querySelector('#source').textContent.includes('回放') &&
         document.querySelector('.judgment'),
     );
+    assert.equal(await p.locator('.timeline li.finished.attention:last-child').count(), 1);
     await click('reset');
     await wait('start');
     assert.equal(await p.locator('.judgment').count(), 0);
     await p.locator('.brand').click();
     await p.waitForSelector('.hero');
     assert.equal(runs.length, 8);
+    const times = runs.map((r) => r.elapsed).sort((a, b) => a - b);
+    console.log('Server ms: min', times[0], 'median', (times[3] + times[4]) / 2, 'max', times[7]);
     assert.deepEqual(
       runs.map((r) => r.harness.trace.at(-1).result.calculated),
       ['3,000', '3,000', '3,500', '3,500', '3,500', '3,000', '3,480', '3,000'],

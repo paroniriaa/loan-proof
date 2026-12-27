@@ -84,7 +84,7 @@ export function callTool(state, name, args) {
 }
 
 const SYS =
-  '你是银行贷款凭证复核员。仅依据给定虚构原件与规则。最后用简洁自然的中文纯文本回复，不用标题、Markdown、表格或推理过程。先逐笔核对放还款银行记录和日期，再查是否提供覆盖六月全月的银行贷款明细及期末数。注意五月明细不能当成六月明细。先报凭证推算的本金与差额，再说明缺件或可否提交。共不超过100个汉字。';
+  '你是银行贷款凭证复核员。仅依据给定虚构原件与规则。最后用简洁自然的中文纯文本回复，不用标题、Markdown、表格或推理过程。先逐笔核对放还款银行记录和日期，再查是否提供覆盖六月全月的银行贷款明细及期末数。注意五月明细不能当成六月明细。先报凭证推算的本金与差额，再说明缺件或可否提交。金额用阿拉伯数字，单位为万元。共不超过100个汉字。';
 const SYS_EN =
   'You are a loan reviewer. Use only the supplied synthetic evidence and rules. Reply in concise English plain text without headings, Markdown, tables or internal reasoning. Check the settlement dates and principal components of each draw and repayment, then verify the complete June bank statement and its closing balance. The May statement cannot cover June. Give the reconstructed principal and difference in units of CNY 10,000, then state what is missing or whether review may proceed. Use at most 60 words.';
 const models = ['direct', 'harness'];

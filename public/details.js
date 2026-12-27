@@ -99,9 +99,18 @@ function eventText(event) {
 }
 
 // Surface clear contradictions without changing the recorded answer or the gate.
-export function warning(answer, result, en = false) {
+export function warning(answer, result, en = false, side = 'direct') {
   if (!answer || !result) return '';
-  const a = answer.replace(/[,，](?=\d{3})/g, '').replace(/\s/g, '');
+  // A conditional ("待六月明细完整，可提交") is not a claim about the current file.
+  const assertions = answer
+    .replace(/[,，](?=\d{3})/g, '')
+    .split(/(?<=[。；;!?！？])|(?<=\.)\s+/)
+    .filter(
+      (s) =>
+        !/(?:若|假如|如果|只要|待补齐|待六月|待6月|待整月|除非|\b(?:if|once|unless)\b)/i.test(s),
+    )
+    .join('。');
+  const a = assertions.replace(/\s/g, '');
   const flags = [];
   const missing =
     /(?:缺(?:少|失|件)?|未提供|未收到|没有|(?<!无)需补)[^。；]{0,9}(?:六月|6月|整月|全月)[^。；]{0,6}明细|明细不完整|(?:missing|lacks?|without|no)(?:the|a)?(?:full|complete)?june(?:loan|bank)*statement|junestatement(?:is)?(?:missing|incomplete)/i;
@@ -109,16 +118,19 @@ export function warning(answer, result, en = false) {
     /(?:六月|6月|整月)[^。；]{0,5}明细(?:完整|已齐|齐全)|junestatement(?:is)?(?:complete|present|available)/i;
   if (result.coverage && missing.test(a))
     flags.push(en ? 'The full June statement is present' : '当前有完整六月明细');
-  if (!result.coverage && full.test(a))
+  if (result.coverage === false && full.test(a) && !missing.test(a))
     flags.push(en ? 'The full June statement is missing' : '当前缺六月完整明细');
-  const cn = a.match(
-    /(?:推算(?:期末)?(?:本金|余额)?|计算本金|计算金额|未偿本金|本金余额)(?:为|是|约|[:：])?(\d+(?:\.\d+)?)万/,
-  );
-  const english = answer
-    .replace(/,(?=\d{3})/g, '')
-    .match(
-      /(?:reconstructed|calculated|estimated|reviewed)(?:\s+(?:principal|balance|outstanding)){0,3}\s*(?:is|of|=|:)?\s*(?:CNY|RMB|¥)?\s*(\d+(?:\.\d+)?)\s*(million|mn|m\b|万元|×\s*10000|ten[- ]thousand)/i,
+  // Prefer the calculated amount over a number quoted from the submission.
+  const cn =
+    a.match(
+      /(?:推算(?:的)?(?:期末)?(?:未偿本金|本金余额|本金|余额)?|计算本金|计算金额)(?:为|是|约|[:：])?(?:人民币)?(\d+(?:\.\d+)?)万/,
+    ) ||
+    a.match(
+      /(?:^|[。；，,]|计算得出)(?:未偿本金|本金余额)(?:为|是|约|[:：])?(?:人民币)?(\d+(?:\.\d+)?)万/,
     );
+  const english = assertions.match(
+    /(?:reconstructed|calculated|estimated|reviewed)(?:\s+(?:principal|balance|outstanding)){0,3}\s*(?:is|of|=|:)?\s*(?:CNY|RMB|¥)?\s*(\d+(?:\.\d+)?)\s*(million|mn|m\b|万元|×\s*10000|ten[- ]thousand)/i,
+  );
   const value = cn ? +cn[1] : english ? +english[1] * (/^m/i.test(english[2]) ? 100 : 1) : null;
   if (value !== null && result.calculated != null && Math.round(value * 1e6) !== result.calculated)
     flags.push(
@@ -126,13 +138,16 @@ export function warning(answer, result, en = false) {
         ? `Reconstructed principal is ${money(result.calculated)} × CNY 10,000`
         : `凭证推算为 ${money(result.calculated)} 万元`,
     );
-  if (
-    !result.eligible &&
-    /(?:^|[。；，,.;])(?:可以|可|允许)提交|(?:^|[.;:!])(?:it|this|thecase)?(?:canbesubmitted|eligibleforsubmission|readyforreview)|submissionisallowed/i.test(
+  const wronglyAllowed =
+    (result.eligible ?? result.canSubmit) === false &&
+    /(?:^|[。；，,.;:!])(?:(?:可以|可|允许)提交|(?:it|this|thecase)?(?:canbesubmitted|eligibleforsubmission|readyforreview)|submissionisallowed|reviewmayproceed)/i.test(
       a,
-    )
-  )
-    flags.push(en ? 'Submission is blocked' : '当前规则禁止提交');
+    );
+  const wronglyBlocked =
+    result.canSubmit === true &&
+    /(?:^|[。；，,.;:!])(?:(?:暂时?|当前)?(?:不能|不可|无法|禁止)提交|(?:it|this|thecase)?cannotbesubmitted|submissionisblocked|reviewcannotproceed)/i.test(
+      a,
+    );
   const missingDraw = result.issues?.find((i) => i.code === 'receipt');
   if (
     missingDraw &&
@@ -147,10 +162,23 @@ export function warning(answer, result, en = false) {
         : `缺少的是申请 ${ref} 对应的放款回单`,
     );
   }
-  if (!flags.length) return '';
+  if (!flags.length && !wronglyAllowed && !wronglyBlocked) return '';
+  const direct = side === 'direct';
+  if (direct) flags.push(en ? 'The original model answer is incorrect' : '模型原答有误');
+  if (wronglyAllowed)
+    flags.push(en ? 'Submission is blocked under the current rules' : '当前规则禁止提交');
+  if (wronglyBlocked)
+    flags.push(en ? 'The rules allow submission for review' : '当前规则允许提交复核');
+  const lead = direct
+    ? en
+      ? 'Depending on the model’s capabilities, the absence of an AI Harness may cause the original answer to diverge from the established rules'
+      : '根据模型智能程度，原答与既定规则有可能因为AI Harness的缺失而存在差异'
+    : en
+      ? 'The original answer conflicts with the rules'
+      : '原答与规则存在差异';
   const note = en
-    ? `Check the original answer against the evidence. ${flags.join('. ')}.`
-    : `原答与规则存在差异 · ${flags.join('，')}。以凭证及规则为准。`;
+    ? `${lead} · ${flags.join('. ')}. Rely on the evidence and the rules.`
+    : `${lead} · ${flags.join('，')}。以凭证及规则为准。`;
   return `<p class="info" style="color:var(--amber)">${esc(note)}</p>`;
 }
 
@@ -226,7 +254,7 @@ export function renderDetails({ tab, cursor, state, result, run, source, local, 
       </div></div>
       <div class="card"><h3>${tr('核验记录', 'Review details')}</h3>
         <div class="row"><b>${tr('调用后原答', 'Model reply')}</b><span>${esc(run.harness.answer)}</span></div>
-        ${warning(run.harness.answer, result, en)}
+        ${warning(run.harness.answer, result, en, 'harness')}
         <div class="row"><b>${tr('检查依据', 'Checks')}</b><span>${esc(explanation)}</span></div>
         <div class="row"><b>${tr('控制流转', 'Latest action')}</b><span>${event(state.events.at(-1))}</span></div>
         <div class="row"><b>${tr('调用日志', 'Trace')}</b>${btn('logs', trail || tr('查看日志', 'View log'), 'link')}</div>
@@ -363,7 +391,7 @@ export function renderDetails({ tab, cursor, state, result, run, source, local, 
         const heading =
           s === 'direct' ? tr('直接问模型', 'Direct') : tr('使用工具后', 'With tools');
         return `<h3>${heading} · ${tr('模型原答', 'Unedited reply')}</h3><p>${esc(record.answer)}</p>
-        ${warning(record.answer, result, en)}
+        ${warning(record.answer, result, en, s)}
         <details><summary>${tr('请求耗时与 token 统计', 'Latency and tokens')} · ${record.calls.length}
           ${tr('次请求', record.calls.length === 1 ? 'request' : 'requests')}</summary>${json(record.calls)}</details>`;
       })

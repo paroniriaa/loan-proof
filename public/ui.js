@@ -8,6 +8,7 @@ export const esc = (v) =>
 const icons = {
   reset: 'M3 11a9 9 0 1 1 2.5 7M3 4v7h7',
   chat: 'M6 4h12a3 3 0 0 1 3 3v8a3 3 0 0 1-3 3H9l-5 3v-4a3 3 0 0 1-2-3V7a3 3 0 0 1 3-3M8 11h.1M12 11h.1M16 11h.1',
+  attention: 'M12 5v9m0 4.5v.15',
   check: 'm5 12 4 4L19 6',
   doc: 'M6 2h8l5 5v14a1 1 0 0 1-1 1H6a1 1 0 0 1-1-1V3a1 1 0 0 1 1-1M13 3v5h5M9 12h6M9 16h5',
   arrow: 'M3 12h17m-7-7 7 7-7 7',

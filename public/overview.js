@@ -104,10 +104,10 @@ export function overview(en, stage) {
     ],
     [
       t('模型推理', 'Inference'),
-      'Workers AI · GLM-4.7-Flash',
+      'Gemini 3.5 Flash-Lite · GLM-4.7-Flash',
       t(
-        '云端并行请求同一模型，本机可用 Qwen3。',
-        'Both paths call the same cloud model in parallel. Qwen3 runs locally.',
+        '可切换云端模型。每轮两侧共用同一模型，本机可用 Qwen3。',
+        'Choose one cloud model for both paths. Qwen3 runs locally.',
       ),
       'worker.js',
     ],

@@ -4,6 +4,7 @@
   "compatibility_date": "2026-12-17",
   "compatibility_flags": ["fetch_redirect_error"],
   "workers_dev": true,
+  "vars": { "DEFAULT_PROVIDER": "gemini" },
   "preview_urls": false,
   "ai": { "binding": "AI" },
   // Counters are approximate and local to each Cloudflare location.

@@ -7,6 +7,9 @@ import { renderDetails } from './details.js';
 
 const local = ['127.0.0.1', 'localhost'].includes(location.hostname);
 const API = local ? '' : 'https://loan-proof-api.paroniriaa.workers.dev';
+// A comparison uses one provider from start to finish. Local deployments use
+// their own server configuration and never send cloud model preferences.
+let selected = local ? '' : 'gemini';
 const main = $('main'),
   dialog = $('dialog');
 let en = false;
@@ -50,6 +53,10 @@ function errorText(code) {
         'This run could not be verified against the current version. Workflow paused.',
       ),
       limit: t('请求过于频繁，请一分钟后再试。', 'Too many requests. Please retry in a minute.'),
+      quota: t(
+        '当前模型额度或速率受限。请切换模型重新运行，或稍后再试。',
+        'Model quota or rate limit reached. Switch models for a new run or try later.',
+      ),
       model: t(
         '本轮模型调用未完成，结果不会用于提交。',
         'Inference did not finish. This run cannot be used for submission.',
@@ -88,18 +95,28 @@ function openTab(tab, id = '') {
   if (!dialog.open) dialog.showModal();
   dialog.scrollTop = 0;
 }
+function updateClock() {
+  const clock = $('elapsed');
+  if (!clock) return;
+  const elapsed = Math.floor((performance.now() - session.began) / 1000);
+  clock.textContent = elapsed + ' s';
+  const button = $('switch-model');
+  if (button) button.hidden = elapsed < 8;
+}
 function draw() {
   const t = dual(en);
   main.innerHTML = demo
     ? renderDemo({
         ...session,
         events: session.visible,
+        selected,
         local,
         en,
         source: sourceLabel(),
         failure: errorText(session.error),
       })
     : overview(en, stage);
+  updateClock();
   $('footer').innerHTML =
     `<span>${t('仅使用虚构材料 · 内部复核演示', 'Synthetic records · Simulated internal review')}</span>
   ${demo ? '<span>' + t('金额单位　人民币万元', 'Amounts × CNY 10,000') + (session.events.length ? t('　·　时间从启动起算', ' · Times from start') : '') + '</span>' : ''}
@@ -143,7 +160,11 @@ async function post(path, actions, signal, english) {
     method: 'POST',
     cache: 'no-store',
     signal,
-    headers: { 'Content-Type': 'application/json', 'Accept-Language': english ? 'en' : 'zh' },
+    headers: {
+      'Content-Type': 'application/json',
+      'Accept-Language': english ? 'en' : 'zh',
+      ...(path === 'live' && selected ? { 'X-Loan-Model': selected } : {}),
+    },
     body: JSON.stringify({ actions }),
   });
   if (!response.ok)
@@ -190,6 +211,14 @@ async function start(actions, replay = false) {
   const snapshot = resolveCase(actions);
   const s = (session = { ...initial(), ...snapshot, actions, replay, busy: true });
   const delivery = presenter(s, signal);
+  s.began = performance.now();
+  // Local wait time includes network latency. Never substitute it for a
+  // server event time or rerender the whole comparison on timer ticks.
+  const timer = replay
+    ? undefined
+    : setInterval(() => {
+        if (session === s && !signal.aborted) updateClock();
+      }, 500);
   cursor = '';
   draw();
   try {
@@ -200,7 +229,15 @@ async function start(actions, replay = false) {
       run = await verifyRun(await res.json(), snapshot);
     } else {
       const response = await post('live', actions, signal, english);
-      run = await readRun(response, snapshot, delivery.receive);
+      run = await readRun(response, snapshot, (event) => {
+        if (
+          event.type === 'start' &&
+          selected &&
+          event.provider !== (selected === 'gemini' ? 'Gemini' : 'Workers AI')
+        )
+          throw Object.assign(new Error(), { code: 'invalid' });
+        delivery.receive(event);
+      });
       await delivery.finish();
     }
     signal.throwIfAborted();
@@ -211,12 +248,13 @@ async function start(actions, replay = false) {
     owner.abort();
     s.error = timeout
       ? 'timeout'
-      : ['invalid', 'model', 'limit'].includes(e.code)
+      : ['invalid', 'model', 'limit', 'quota'].includes(e.code)
         ? e.code
         : 'network';
     // Never promote an unverified partial stream to a completed comparison.
     s.visible = [];
   } finally {
+    clearInterval(timer);
     if (session === s) {
       s.busy = false;
       draw();
@@ -259,6 +297,11 @@ async function transition(action) {
     }
   }
 }
+document.addEventListener('change', (e) => {
+  if (!demo || local || session.busy || session.run || e.target.id !== 'model-choice') return;
+  if (!['gemini', 'glm'].includes(e.target.value)) return;
+  selected = e.target.value;
+});
 document.addEventListener('click', (e) => {
   if (e.target === dialog) return dialog.close();
   const b = e.target.closest('[data-action]');
@@ -289,6 +332,17 @@ document.addEventListener('click', (e) => {
     draw();
     window.scrollTo(0, 0);
     return;
+  }
+  if (
+    a === 'switchModel' &&
+    selected &&
+    session.busy &&
+    !session.replay &&
+    !session.caseAction &&
+    !b.hidden
+  ) {
+    selected = selected === 'gemini' ? 'glm' : 'gemini';
+    return start(session.actions);
   }
   if (session.busy) return;
   if (a === 'back') {

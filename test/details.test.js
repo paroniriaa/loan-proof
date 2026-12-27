@@ -149,6 +149,66 @@ test('warning checks contradictions in the original language, independent of int
   assert.equal(warning('The estimated principal is CNY 30 million.', result, true), '');
   assert.equal(warning('六月明细完整，可提交复核。', completed.result, false), '');
 });
+const mistaken = '推算余额3,500万元，送审差额0万元。六月明细完整，可提交复核。';
+const directMessage =
+  '根据模型智能程度，原答与既定规则有可能因为AI Harness的缺失而存在差异 · 当前缺六月完整明细，凭证推算为 3,000 万元，模型原答有误，当前规则禁止提交。以凭证及规则为准。';
+
+test('the direct warning gives the exact requested copy and only cites mismatches for this version', () => {
+  const { result } = resolveCase([]);
+  assert.equal(warning(mistaken, result).replace(/<[^>]+>/g, ''), directMessage);
+  const english = warning(mistaken, result, true, 'direct');
+  assert.match(english, /absence of an AI Harness/);
+  assert.match(english, /3,000 × CNY 10,000/);
+  assert.match(english, /original model answer is incorrect/);
+  assert.match(english, /Submission is blocked/);
+  const partial = warning(mistaken, resolveCase(ROUTES.partial).result);
+  assert.match(partial, /凭证推算为 3,480 万元/);
+  assert.doesNotMatch(partial, /3,000/);
+  const receipt = warning(mistaken, resolveCase(ROUTES.receipt).result);
+  assert.match(receipt, /当前缺六月完整明细/);
+  assert.doesNotMatch(receipt, /凭证推算为/);
+  assert.equal(warning(mistaken, completed.result), '');
+  assert.equal(warning(mistaken, resolveCase(ROUTES.signed).result), '');
+});
+
+test('warnings do not accuse a correct or conditional answer of allowing submission', () => {
+  const { result } = resolveCase([]);
+  for (const answer of [
+    '送审稿未偿本金3,500万元，凭证推算本金3,000万元。六月明细不完整，暂不可提交。',
+    '推算余额3,000万元，差额500万元。待六月明细完整且差额归零，可提交复核。',
+    'The estimated principal is CNY 30 million. If the June statement is complete and balances agree, review may proceed.',
+    'Submission is not allowed. The June statement is missing.',
+  ])
+    assert.equal(warning(answer, result), '');
+  const onlyAmount = warning('推算余额3,500万元，暂不可提交。', result);
+  assert.match(onlyAmount, /凭证推算为 3,000 万元，模型原答有误/);
+  assert.doesNotMatch(onlyAmount, /禁止提交|当前缺六月/);
+  const allowed = warning('推算余额3,000万元。六月明细完整，可提交复核。', completed.result);
+  assert.match(allowed, /凭证推算为 3,500 万元/);
+  assert.doesNotMatch(allowed, /禁止提交|当前缺六月/);
+});
+
+test('only the direct side mentions the absence of an AI Harness in logs and evidence', () => {
+  const options = {
+    ...resolveCase([]),
+    en: false,
+    run: {
+      ...run,
+      direct: { ...run.direct, answer: mistaken },
+      harness: { ...run.harness, answer: mistaken },
+    },
+  };
+  const html = renderDetails({ ...options, tab: 'logs' });
+  assert.equal(html.split(directMessage).length - 1, 1);
+  assert.equal(html.split(mistaken).length - 1, 2);
+  const neutral = renderDetails({ ...options, tab: 'evidence' });
+  assert.match(neutral, /原答与规则存在差异 · 当前缺六月完整明细/);
+  assert.doesNotMatch(neutral, /AI Harness的缺失|模型原答有误/);
+  const english = warning(mistaken, options.result, true, 'harness');
+  assert.match(english, /Submission is blocked/);
+  assert.doesNotMatch(english, /absence of an AI Harness/);
+});
+
 test('flag a missing disbursement described as a missing repayment without editing the original', () => {
   const { result } = resolveCase([]);
   assert.match(
@@ -209,4 +269,40 @@ test('an early verified gate reveals its result but cannot advance a partial com
   data.failure = '本轮未完成';
   data.events = [];
   assert.doesNotMatch(view(), /class="judgment|data-action="addReceipt"/);
+});
+
+test('the explanation icon follows the gate even when the answer contradicts it', () => {
+  for (const [step, path] of Object.entries(ROUTES)) {
+    const snapshot = resolveCase(path);
+    const allowed = ['complete', 'signed'].includes(step);
+    const answer = allowed ? '不能提交。' : '可提交。';
+    const data = {
+      ...snapshot,
+      events: [],
+      selected: 'gemini',
+      busy: false,
+      replay: true,
+      en: false,
+      run: {
+        ...run,
+        direct: { ...run.direct, answer: mistaken },
+        harness: { ...run.harness, answer, trace: [] },
+      },
+    };
+    const view = renderDemo(data);
+    assert.match(view, allowed ? /class="finished passed"/ : /class="finished attention"/, step);
+    assert.match(
+      view,
+      allowed ? /aria-label="(?:可提交复核|本版已签认)"/ : /aria-label="不可提交，请注意拦截原因"/,
+      step,
+    );
+    assert.equal(view.includes(directMessage), step === 'initial');
+    assert.doesNotMatch(view, /id="model-choice"/);
+    if (step === 'complete') assert.match(view, /当前规则允许提交复核/);
+    if (step === 'initial') assert.equal(view.split('AI Harness的缺失').length, 2);
+  }
+  assert.match(
+    warning('推算未偿本金为3500万元。', resolveCase([]).result),
+    /凭证推算为 3,000 万元/,
+  );
 });

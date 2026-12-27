@@ -96,12 +96,14 @@ async function dispatch(request, env) {
   const url = new URL(request.url);
   const method = ROUTES.get(url.pathname);
   if (!method || url.search) return error(404, '不存在的接口');
+  const live = url.pathname === '/api/live';
   if (request.method === 'OPTIONS') {
     return new Response(null, {
       status: 204,
       headers: {
         'Access-Control-Allow-Methods': method + ', OPTIONS',
-        'Access-Control-Allow-Headers': 'Content-Type, Accept-Language, Cache-Control, Pragma',
+        'Access-Control-Allow-Headers':
+          'Content-Type, Accept-Language, Cache-Control, Pragma' + (live ? ', X-Loan-Model' : ''),
         'Access-Control-Max-Age': '0',
       },
     });
@@ -109,7 +111,14 @@ async function dispatch(request, env) {
   if (request.method !== method) return error(405, '不支持此方法', { Allow: method + ', OPTIONS' });
   const ip = request.headers.get('CF-Connecting-IP') || 'anonymous';
   if (!(await env.API_LIMIT.limit({ key: ip })).success) return limited();
-  const provider = env.GEMINI_API_KEY ? gemini(env) : workersAI(env.AI);
+  // Resolve once for the direct answer, tool choice and follow-up of this pair.
+  const requested = live ? request.headers.get('X-Loan-Model') : null;
+  if (requested !== null && requested !== 'glm' && requested !== 'gemini')
+    return error(400, '不支持此模型');
+  const configured = Boolean(env.GEMINI_API_KEY?.trim());
+  if (requested === 'gemini' && !configured) return error(503, '所选模型暂不可用');
+  const selected = requested ?? (env.DEFAULT_PROVIDER === 'gemini' && configured ? 'gemini' : 'glm');
+  const provider = selected === 'gemini' ? gemini(env) : workersAI(env.AI);
   if (method === 'GET') return handle(request, provider);
 
   if (!/^application\/json(?:\s*;|$)/i.test(request.headers.get('Content-Type') ?? '')) {
@@ -130,7 +139,7 @@ async function dispatch(request, env) {
   if (url.pathname !== '/api/case' && !(await env.REVIEW_LIMIT.limit({ key: ip })).success)
     return limited();
   const headers = { 'Content-Type': 'application/json' };
-  if (url.pathname === '/api/live') {
+  if (live) {
     headers['Accept-Language'] = request.headers.get('Accept-Language') === 'en' ? 'en' : 'zh';
   }
   const internal = new Request(url.href, { method, body, headers, signal: request.signal });

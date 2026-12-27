@@ -154,9 +154,12 @@ function tracks(t, state, r, events, run, failed, gateText, replay) {
   const explained = events.find((e) => e.type === 'answer' && e.side === 'harness');
   const gate = events.find((e) => e.type === 'gate');
   const rows = [];
-  function line(label, desc, e, active, emphasis = '') {
+  function line(label, desc, e, active, emphasis = '', meaning = '') {
     const status = e ? 'finished' : active && !failed ? 'running' : 'standby';
-    rows.push(`<li class="${status} ${emphasis}"><i>${e ? icon(emphasis ? 'lock' : 'check') : rows.length + 1}</i>
+    const symbol = { halt: 'lock', attention: 'attention' }[emphasis] || 'check';
+    const accessible =
+      e && meaning ? ` role="img" aria-label="${esc(meaning)}" title="${esc(meaning)}"` : '';
+    rows.push(`<li class="${status} ${emphasis}"><i${accessible}>${e ? icon(symbol) : rows.length + 1}</i>
         <div><b>${esc(label)}</b><span>${esc(desc)}</span></div><time>${time(e)}</time></li>`);
   }
   if (!selected.length) {
@@ -209,6 +212,14 @@ function tracks(t, state, r, events, run, failed, gateText, replay) {
     policy,
     checked && !r.eligible ? 'halt' : '',
   );
+  // The explanation reflects the verified review gate, never the prose or HTTP status.
+  // A valid signed version has already passed and cannot be submitted a second time.
+  const passed = r.canSubmit || r.approvalValid;
+  const hint = !passed
+    ? t('不可提交，请注意拦截原因', 'Submission blocked. Check the reason.')
+    : r.approvalValid
+      ? t('本版已签认', 'Signed off')
+      : t('可提交复核', 'Ready for review');
   line(
     t('模型解释', 'Explain'),
     explained || run
@@ -218,6 +229,8 @@ function tracks(t, state, r, events, run, failed, gateText, replay) {
         : t('依据工具返回内容作答', 'Answer from verified findings'),
     explained || (run && {}),
     request('explain'),
+    explained || run ? (passed ? 'passed' : 'attention') : '',
+    hint,
   );
   return '<ol class="timeline">' + rows.join('') + '</ol>';
 }
@@ -291,6 +304,7 @@ export function renderDemo({
   replay,
   local,
   caseAction,
+  selected,
 }) {
   const t = dual(en);
   const idx = ['initial', 'receipt', 'complete', 'signed', 'withdrawn'].indexOf(state.step) + 1;
@@ -299,8 +313,19 @@ export function renderDemo({
     : t('独立样本', 'Alternate case');
   const model =
     (run || events[0])?.model?.split('/').at(-1) ||
-    (local ? t('本地模型', 'Local model') : 'glm-4.7-flash');
-  const menu = `<div class="run-menu"><div class="inline">${btn('source', '<i class="live ' + (busy ? 'busy' : run && !replay ? 'on' : '') + '"></i><span class="model-status">' + esc(source) + ' · ' + esc(model) + '</span>', 'link', 'id="source"')}${btn('docs', icon('doc') + state.docs.length + t(' 份相同材料', ' shared files'), 'link')}</div>
+    (local
+      ? t('本地模型', 'Local model')
+      : selected === 'gemini'
+        ? 'gemini-3.5-flash-lite'
+        : 'glm-4.7-flash');
+  const chooser =
+    selected && !busy && !run
+      ? `<select id="model-choice" aria-label="${t('两侧共用模型', 'Shared model')}">
+        <option value="gemini" ${selected === 'gemini' ? 'selected' : ''}>Gemini 3.5 Flash-Lite</option>
+        <option value="glm" ${selected === 'glm' ? 'selected' : ''}>GLM-4.7-Flash</option>
+      </select>`
+      : '';
+  const menu = `<div class="run-menu"><div class="inline">${btn('source', '<i class="live ' + (busy ? 'busy' : run && !replay ? 'on' : '') + '"></i><span class="model-status">' + esc(source) + (chooser ? '' : ' · ' + esc(model)) + '</span>', 'link', 'id="source"')}${chooser}${btn('docs', icon('doc') + state.docs.length + t(' 份相同材料', ' shared files'), 'link')}</div>
   <div class="inline">${btn('logs', icon('trace') + t('调用日志', 'Run log'), 'link')}${run && !busy ? btn('retry', icon('bolt') + t('重新实时推理', 'Run live again'), 'link') : ''}${btn('reset', icon('reset') + t('重新开始', 'Reset'), 'link')}</div></div>`;
   const failed = failure ? '<p class="error" role="alert">' + esc(failure) + '</p>' : '';
   if (showBlock) return menu + failed + block(t, r, state, busy);
@@ -321,7 +346,7 @@ export function renderDemo({
         ? t('中断', 'Stopped')
         : t('文字答复', 'Text only');
   const intro = text
-    ? `<div class="model-copy"><blockquote class="${text.length > 90 ? 'shortcopy' : ''}">${esc(text)}</blockquote>${hasGate ? warning(text, r, en) : ''}</div>`
+    ? `<div class="model-copy"><blockquote class="${text.length > 90 ? 'shortcopy' : ''}">${esc(text)}</blockquote>${hasGate ? warning(text, r, en, 'direct') : ''}</div>`
     : `<div class="empty">${icon('chat')}<h3>${failure ? t('本轮未完成', 'Run incomplete') : requested ? t('正在阅读材料并作答…', 'Reading the documents…') : t('直接阅读原文', 'Read the source files')}</h3>
  <p>${t('模型根据问题和材料生成文字答复，没有查证工具，也不控制提交。', 'The model answers from the supplied text. It has no lookup tools or authority to submit.')}</p>${requested && !failure ? '<i class="loading-line"></i>' : ''}</div>`;
   const guided = hasGate
@@ -350,7 +375,7 @@ export function renderDemo({
     <section aria-live="polite" class="panel managed ${hasGate ? tone : 'neutral'}"><div class="panel-top"><h2>${icon('shield')}AI Harness <small>${t('模型 + 核验流程', 'Model + checks')}</small></h2>
       <span class="badge">${status}</span></div>
       ${tracks(t, state, r, events, run, failure, gate, replay)}
-      ${hasGate && answer ? warning(answer, r, en) : ''}
+      ${hasGate && answer ? warning(answer, r, en, 'harness') : ''}
       ${guided}
       ${!hasGate ? '<p class="run-note">' + t('AI 有权查证。提交权限由独立规则控制。', 'The model can read evidence. Rules control submission.') + '</p>' : ''}
     </section>
@@ -389,11 +414,20 @@ export function renderDemo({
       lead = t('核验已完成，等待直接答复', 'Checks complete. Waiting for the direct answer.');
     }
     actions = btn('reset', t('停止并重置', 'Stop and reset'), 'plain');
+    if (selected && !replay && !caseAction) {
+      const other = selected === 'gemini' ? 'GLM' : 'Gemini';
+      actions += btn(
+        'switchModel',
+        t(`改用 ${other} 整轮重跑`, `Restart both with ${other}`),
+        'primary',
+        'id="switch-model" hidden',
+      );
+    }
   }
   return (
     menu +
     failed +
     comparison +
-    `<div class="toolbar ${!run && !busy && !failure ? 'launch' : ''}"><div><h3>${lead}</h3><p>${desc}</p></div><div class="actions">${actions}</div></div>`
+    `<div class="toolbar ${!run && !busy && !failure ? 'launch' : ''}"><div><h3>${lead}${busy && !caseAction && !replay ? ' <time id="elapsed" aria-label="' + t('已用时间', 'Elapsed time') + '"></time>' : ''}</h3><p>${desc}</p></div><div class="actions">${actions}</div></div>`
   );
 }

@@ -4,6 +4,9 @@ import worker, { workersAI } from '../worker.js';
 
 const site = 'https://paroniriaa.github.io';
 const base = 'https://loan-proof-api.example.workers.dev/api/';
+const withModel = (model) => ({
+  headers: { Origin: site, 'Content-Type': 'application/json', 'X-Loan-Model': model },
+});
 
 function fixture() {
   const calls = [];
@@ -45,7 +48,7 @@ function fixture() {
   return { env, calls, run };
 }
 
-test('Worker preflight, CORS, health and optional Gemini selection reveal no secrets', async () => {
+test('Worker allows model selection in live preflight only and reports the configured default', async () => {
   const { env, calls, run } = fixture();
   for (const route of ['review', 'live']) {
     const preflight = await run(route, undefined, { method: 'OPTIONS' });
@@ -53,21 +56,56 @@ test('Worker preflight, CORS, health and optional Gemini selection reveal no sec
     assert.equal(preflight.headers.get('Access-Control-Allow-Origin'), site);
     assert.match(preflight.headers.get('Access-Control-Allow-Methods'), /POST/);
     assert.match(preflight.headers.get('Access-Control-Allow-Headers'), /Accept-Language/i);
+    assert.equal(
+      preflight.headers.get('Access-Control-Allow-Headers').includes('X-Loan-Model'),
+      route === 'live',
+    );
     const blocked = await run(route, { actions: [] }, { headers: { Origin: site + '.invalid' } });
     assert.equal(blocked.status, 403);
     assert.equal(blocked.headers.has('Access-Control-Allow-Origin'), false);
     assert.equal(blocked.headers.get('Cache-Control'), 'no-store');
   }
-  assert.equal((await (await run('health')).json()).provider, 'Workers AI');
+  const health = async (options) => (await run('health', undefined, options)).json();
+  const glm = { ok: true, provider: 'Workers AI', model: '@cf/zai-org/glm-4.7-flash' };
+  assert.deepEqual(await health(), glm);
   env.GEMINI_API_KEY = 'not-a-real-key';
   env.GEMINI_MODEL = 'test-model';
-  assert.deepEqual(await (await run('health')).json(), {
+  assert.deepEqual(await health(), glm);
+  assert.deepEqual(await health(withModel('gemini')), glm);
+  env.DEFAULT_PROVIDER = 'Gemini';
+  assert.deepEqual(await health(), glm);
+  env.DEFAULT_PROVIDER = 'gemini';
+  assert.deepEqual(await health(withModel('glm')), {
     ok: true,
     provider: 'Gemini',
     model: 'test-model',
   });
+  env.GEMINI_API_KEY = '  ';
+  assert.deepEqual(await health(), glm);
   assert.equal((await run('case', { actions: [] })).status, 200);
   assert.equal(calls.length, 0);
+});
+
+test('Worker rejects invalid or unavailable live selections before using review quota', async (t) => {
+  const { env, run, calls } = fixture();
+  const network = t.mock.method(globalThis, 'fetch', async () => assert.fail('unexpected request'));
+  const limit = t.mock.fn(async () => ({ success: true }));
+  env.REVIEW_LIMIT = { limit };
+  for (const model of ['', 'GLM', 'Gemini', 'gemini, glm', 'models/other']) {
+    const response = await run('live', { actions: [] }, withModel(model));
+    assert.equal(response.status, 400);
+    assert.equal(response.headers.get('Access-Control-Allow-Origin'), site);
+  }
+  assert.equal((await run('live', { actions: [], model: 'gemini' })).status, 400);
+  for (const key of [undefined, '', '  ']) {
+    env.GEMINI_API_KEY = key;
+    const unavailable = await run('live', { actions: [] }, withModel('gemini'));
+    assert.equal(unavailable.status, 503);
+    assert.doesNotMatch(await unavailable.text(), /GEMINI_API_KEY/);
+  }
+  assert.equal(limit.mock.callCount(), 0);
+  assert.equal(calls.length, 0);
+  assert.equal(network.mock.callCount(), 0);
 });
 
 test('Worker rejects arbitrary data, invalid states and oversized streams before inference', async () => {
@@ -163,6 +201,110 @@ async function* events(response) {
   }
   assert.equal(partial, '', 'each NDJSON event ends with a newline');
 }
+
+test('Worker keeps GLM as default and permits an explicit live GLM override', async (t) => {
+  const { env, run, calls } = fixture();
+  const network = t.mock.method(globalThis, 'fetch', async () => assert.fail('unexpected request'));
+  env.GEMINI_API_KEY = 'test-only-no-network';
+  const payload = { actions: [] };
+  const review = await run('review', payload, withModel('gemini'));
+  assert.equal((await review.json()).provider, 'Workers AI');
+  const first = await Array.fromAsync(events(await run('live', payload)));
+  env.DEFAULT_PROVIDER = 'gemini';
+  const second = await Array.fromAsync(events(await run('live', payload, withModel('glm'))));
+  for (const rows of [first, second]) {
+    assert.equal(rows[0].provider, 'Workers AI');
+    assert.equal(rows.at(-1).type, 'done');
+    assert.equal(rows.at(-1).run.provider, 'Workers AI');
+  }
+  assert.equal(calls.length, 9);
+  assert.ok(calls.every((call) => call.model === '@cf/zai-org/glm-4.7-flash'));
+  assert.equal(network.mock.callCount(), 0);
+});
+
+test('Worker keeps signed Gemini history private and never switches mid-pair', async (t) => {
+  const { env, run, calls } = fixture();
+  env.GEMINI_API_KEY = 'test-only-no-network';
+  env.GEMINI_MODEL = 'models/test-model';
+  const signed = [
+    { thought: true, text: 'private summary' },
+    {
+      functionCall: { id: 'c1', name: 'trace_drawdown', args: { application_id: 'R-629' } },
+      thoughtSignature: 'opaque-signed-call',
+    },
+  ];
+  const requests = [];
+  let failFollowup = false;
+  t.mock.method(globalThis, 'fetch', async (url, options) => {
+    const body = JSON.parse(options.body);
+    requests.push({ url, body });
+    const followup = body.contents.length > 1;
+    if (followup && failFollowup) return new Response('private upstream error', { status: 429 });
+    const parts = body.tools
+      ? signed
+      : [
+          { thought: true, text: 'private answer notes' },
+          { text: followup ? '复核结果' : '直接结果', thoughtSignature: 'opaque-answer' },
+        ];
+    return Response.json({
+      candidates: [{ content: { role: 'model', parts }, finishReason: 'STOP' }],
+    });
+  });
+  for (const scenario of ['explicit', 'default', 'failed']) {
+    requests.length = 0;
+    failFollowup = scenario === 'failed';
+    env.DEFAULT_PROVIDER = scenario === 'default' ? 'gemini' : 'glm';
+    const options = scenario === 'default' ? {} : withModel('gemini');
+    const response = await run('live', { actions: ['addReceipt'] }, options);
+    assert.equal(response.status, 200);
+    const rows = await Array.fromAsync(events(response));
+    assert.doesNotMatch(
+      JSON.stringify(rows),
+      /private|opaque|thoughtSignature|geminiParts|test-only-no-network|x-goog-api-key/,
+    );
+    assert.equal(rows[0].provider, 'Gemini');
+    assert.equal(rows[0].model, 'test-model');
+    assert.equal(calls.length, 0);
+    assert.equal(requests.length, 3);
+    for (const { url } of requests)
+      assert.equal(
+        url,
+        'https://generativelanguage.googleapis.com/v1beta/models/test-model:generateContent',
+      );
+    const direct = requests.find((r) => !r.body.tools && r.body.contents.length === 1).body;
+    const select = requests.find((r) => r.body.tools).body;
+    const explain = requests.find((r) => r.body.contents.length > 1).body;
+    assert.deepEqual(direct.contents, select.contents);
+    assert.equal(direct.tools, undefined);
+    assert.equal(select.toolConfig.functionCallingConfig.mode, 'ANY');
+    assert.deepEqual(select.tools[0].functionDeclarations.map((fn) => fn.name), [
+      'trace_drawdown',
+      'read_loan_document',
+    ]);
+    assert.equal(explain.tools, undefined);
+    assert.deepEqual(explain.contents[1], { role: 'model', parts: signed });
+    const { functionResponse } = explain.contents[2].parts[0];
+    assert.equal(functionResponse.id, 'c1');
+    assert.equal(functionResponse.name, 'trace_drawdown');
+    assert.equal(functionResponse.response.application, 'R-629');
+    assert.ok(functionResponse.response.matches.length);
+    if (failFollowup) {
+      assert.equal(rows.at(-1).type, 'error');
+      assert.ok(rows.every((row) => row.type !== 'done'));
+      continue;
+    }
+    assert.equal(rows.at(-1).type, 'done');
+    const result = rows.at(-1).run;
+    assert.equal(result.provider, rows[0].provider);
+    assert.equal(result.model, rows[0].model);
+    assert.equal(result.direct.answer, '直接结果');
+    assert.equal(result.harness.answer, '复核结果');
+    assert.deepEqual(result.harness.trace.map((tool) => tool.name), [
+      'trace_drawdown',
+      'reconcile_principal',
+    ]);
+  }
+});
 
 test('Worker streams early and reruns the same live case', { timeout: 5000 }, async () => {
   const { env, run, calls } = fixture();

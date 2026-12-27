@@ -187,3 +187,24 @@ test('a model failure reaches the event consumer and cancels any unread body', a
   assert.deepEqual(received, [start, failure]);
   assert.equal(cancelled, true);
 });
+
+test('upstream quota errors are distinct from invalid results and never expose details', async () => {
+  const req = new Request('https://demo.invalid/api/live', {
+    method: 'POST',
+    body: '{"actions":[]}',
+  });
+  const result = await handle(req, {
+    name: 'Gemini',
+    model: 'gemini-3.5-flash-lite',
+    async complete() {
+      throw Object.assign(Error('private provider error'), { status: 429 });
+    },
+  });
+  const events = [];
+  await assert.rejects(
+    readRun(result, snapshot, (e) => events.push(e)),
+    { code: 'quota' },
+  );
+  assert.equal(events.at(-1).type, 'error');
+  assert.doesNotMatch(JSON.stringify(events), /private provider error/);
+});

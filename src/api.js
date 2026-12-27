@@ -32,7 +32,10 @@ function live(request, provider, state) {
         }
       }
       function fail(error) {
-        emit('error', { message: publicError(error, english) });
+        emit('error', {
+          message: publicError(error, english),
+          ...(error?.status === 429 ? { code: 'quota' } : {}),
+        });
       }
 
       emit('start', { model: provider.model, provider: provider.name });

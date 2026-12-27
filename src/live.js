@@ -199,14 +199,14 @@ export async function readRun(response, snapshot, onEvent = () => {}) {
         validate(event);
         if (event.type === 'done') completed = await verifyRun(event.run, snapshot);
         onEvent(structuredClone(event));
-        if (event.type === 'error') throw failure('model');
+        if (event.type === 'error') throw failure(event.code === 'quota' ? 'quota' : 'model');
       }
     }
     check(completed && !partial && !decoder.decode());
     return completed;
   } catch (error) {
     reader.cancel().catch(() => {});
-    if (error?.name === 'AbortError' || error?.code === 'model') throw error;
+    if (error?.name === 'AbortError' || ['model', 'quota'].includes(error?.code)) throw error;
     throw failure();
   } finally {
     reader.releaseLock();
