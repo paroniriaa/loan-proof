@@ -1,69 +1,132 @@
-# Loan Proof · 融资材料核验
+# Loan Proof
 
-[中英项目介绍](https://paroniriaa.github.io/loan-proof/)　·　[进入实时演示](https://paroniriaa.github.io/loan-proof/#demo)　·　[后端状态](https://loan-proof-api.paroniriaa.workers.dev/api/health)　·　[业务规则](src/ledger.js)　·　[自动化测试](test/)
+**An AI harness for reconciling loan balances and checking whether a file is ready for human review.**
 
-同一模型读同一批虚构贷款材料。左栏保留模型直接回答，右栏让模型查阅原件、追查放款，再用独立规则重算本金并控制复核。两边都可能把金额算对。试着在缺少完整月结明细时点一次提交。
+[Project overview](https://paroniriaa.github.io/loan-proof/) · [Live demo](https://paroniriaa.github.io/loan-proof/#demo) · [API status](https://loan-proof-api.paroniriaa.workers.dev/api/health) · [Review rules](src/ledger.js) · [Tests](test/)
 
-![Loan Proof 双语项目介绍与交互流程](docs/overview.png)
+A borrower reports **CNY 35 million** in outstanding principal. A new bank receipt brings the calculated balance to exactly CNY 35 million. Can the file go to a reviewer?
 
-### Live comparison
+Loan Proof runs the same model on the same records in parallel. On the left, the model answers directly. On the right, the model looks up evidence, the application recalculates principal, and a rule checks whether the file can move forward. Both answers can be correct. **Try submitting with the June statement missing** to see what the harness enforces.
 
-[Open the showcase](https://paroniriaa.github.io/loan-proof/) and choose **EN**. Explore the sample extracts, tool boundaries, review gates and stack, then [open the live demo](https://paroniriaa.github.io/loan-proof/#demo) and choose **Gemini 3.5 Flash-Lite** or **GLM-4.7-Flash** before selecting **Start both live runs**. The same model receives one shared question, six synthetic records and the same accounting rules. Follow the real tool calls and independent policy checks on the right. Each rerun starts fresh. Switching languages preserves the current run, original documents and raw replies.
+![English project overview with the evidence lookup stage selected and both read-only tools visible](docs/overview.png)
 
-![核验页面，金额一致但缺少整月明细](docs/reconciliation.png)
+## Try it in two minutes
 
-### 两分钟体验
+Open the [overview](https://paroniriaa.github.io/loan-proof/) and select **EN** for English. In **Workflow**, select a file ID to inspect a source document or a tool name to see what it can do.
 
-1. 打开「实时演示」，左上角选用 Gemini 或 GLM，点「同时开始实时推理」。观察两边的返回顺序。右侧按时间列出模型查流水、程序复算、提交检查和模型解释。打开「查看依据」，检查 530 万的还款中有多少是本金。
-2. 补入放款回单。差额归零后点「试着提交复核」。检查缺失的材料、留存的草稿与实际创建的复核任务数。
-3. 补齐六月明细，模拟复核人签认。撤下刚才那份明细，看旧签认是否仍适用于新版。
-4. 在「操作记录」中试试七月结算和 480 万部分放款。点「调用日志」检查模型选择的函数、参数、返回、原答、统计和同一份输入的指纹。
+1. **Run both paths.** Open **Live demo**, choose Gemini 3.5 Flash-Lite or GLM-4.7-Flash, and select **Start both live runs**. The six initial records support CNY 30 million. Open **Evidence** to see why only CNY 5 million of a CNY 5.3 million payment reduces principal.
+2. **Close the gap.** Select **Add June 30 receipt**. The receipt confirms a CNY 5 million disbursement. The balance now matches the claim, but one receipt cannot establish that the statement covers the entire month.
+3. **Test the rule.** Select **Try submitting**. The application keeps the draft, identifies the missing statement, and creates **zero review tasks**. This check makes no model call.
+4. **Complete the file.** Select **Add June statement**, then **Sign off as reviewer**. Select **Remove June statement**. The previous sign-off stays in the history but no longer applies to the current file.
 
-### 运行机制
+![A live Gemini run shows a zero balance gap and a blocked submission because the June statement is missing](docs/reconciliation.png)
 
-- [材料](src/materials.js)为可读文本摘录，包含混合单位、原件页码与表格位置。两路共享完整材料、问题与业务口径。Harness 另获两个只读函数以及调用说明。每组新输入正常需要三次模型生成，直接答复一次，选择工具一次，收到工具结果后答复一次。
-- [模型工具](src/agent.js) **trace_drawdown** 按申请编号查实际放款，**read_loan_document** 按授权材料编号返回原件。服务端验证参数和访问范围，拒绝不在清单内的动作。**reconcile_principal** 是每次强制执行的程序步骤，日志与模型选择分开记录。
-- [规则引擎](src/ledger.js)按明确格式解析文本，使用整数分，区分申请、结算、本金和利息，校验主体、覆盖期、同流水冲突和重复记录。月结明细作为独立核对依据。大模型没有提交或签认权限，原始回答可能错误。页面只对能从常见中英文句式识别的明确矛盾给出提示。文字提示不改变原答或提交状态。「模型解释」前的黄色感叹号表示规则已拦截，绿勾表示可以提交或本版签认有效。
-- [后端](worker.js)只接受有限的操作序列，重新构造版本，拒绝上传实际文件、任意提示和自报审批结果。浏览器使用同一规则独立核对服务器结果。状态由动作历史重建，刷新后重置。角色、内部任务和签认属模拟，没有向外发件，也没有正式身份认证和持久化审计。
-- 云端默认使用 Gemini 3.5 Flash-Lite，可选 Workers AI 的 GLM-4.7-Flash。两路和后续解释始终用同一模型。页面底部显示本地等待秒数，超过 8 秒可手动换模型，用同一批材料重新开始两路推理。若遇上游配额限制，可在左上角换模型并重试。已经发出的请求可能计入配额。
-- 首页和演示准备页不调用模型。点击启动、实时重跑和修改材料都会并发发起两路模型请求，后端和浏览器不缓存推理结果。点试提交和签认时只检查业务状态，保留该版的原始模型记录。每个节点按 IP 每分钟限制 12 次模型对照和 60 次 API 请求。若连接或模型失败，可手动选择「实测回放」。[回放记录](public/runs/)来自本地 Qwen3-4B 的真实调用，只重算规则，重置后恢复实时模式。
-- [流式接口](src/api.js) 接收 `POST /api/live` 与单字段 JSON `{"actions":[]}`，可选 `X-Loan-Model` 请求头仅接受 `gemini` 或 `glm`。接口以 NDJSON 逐条返回启动、请求、工具调用及结果、提交检查、模型答复和最终记录。每条事件有运行编号和从服务器启动本轮起算的毫秒数。直接答复到达即显示。同一时刻完成的右侧检查按先后依次展开，行间留出 480 毫秒阅读间隔。系统启用减少动态效果时无间隔。原始时间不受影响。
-- [浏览器校验](src/live.js) 检查事件顺序、运行编号、输入指纹、实时回答与最终记录的一致性，并按原件重新执行工具。若流中断或数据不一致，阻止流转并允许手动重试。语言切换不重启任务。新一轮按所选语言请求模型作答，原始材料始终为中文。输入指纹仅覆盖共同的业务问题、规则和材料，不包括语言指令与两路各自的工具设置。
+The screen displays amounts in units of CNY 10,000. In the screenshot, `3,500` means CNY 35 million.
 
-### 本地运行
+Open **Run log** to inspect tool arguments, results, raw replies, timings, and the input fingerprint. **History** also lets you try a July settlement or a partial disbursement of CNY 4.8 million.
 
-需要 Node.js 24。应用与离线单元测试不需要第三方运行时包。
+## How the harness works
 
-~~~sh
+Both paths receive the full [synthetic records](src/materials.js), the same question, and the same accounting rules. The harness also supplies tool definitions and instructions. A successful comparison normally takes three model calls. The direct answer and tool selection start concurrently. After the application checks the evidence, the same model explains the result.
+
+| Operation | Who initiates it | What it does |
+| --- | --- | --- |
+| `trace_drawdown` | Model | Finds lines containing the draw request ID so the reader can trace a request to a settled disbursement. |
+| `read_loan_document` | Model | Returns a copy of a document in the current file set, including its source location. |
+| `reconcile_principal` | Application | Recalculates principal from the full record set after a successful lookup. The model cannot invoke or skip this step. |
+| Submission and sign-off | User | Triggers a fresh rule check against the current version. The model has no write access. |
+
+- **Tool permissions.** The [agent](src/agent.js) exposes two read-only tools. It validates names, arguments, and document access. If all requested lookups fail, the run stops. The trace distinguishes model requests from the mandatory calculation.
+- **Reconciliation.** The [rules engine](src/ledger.js) parses fixed-format extracts and calculates in integer fen (CNY 0.01). It checks the borrower, loan, dates, duplicates, and conflicting transactions. It separates requests from settlements and interest from principal. Review requires a complete statement, matching reported, calculated, and bank balances, and no unresolved issues.
+- **State and verification.** The [server](worker.js) reconstructs the case from a limited [action history](src/case.js). The [browser](src/live.js) reruns the tools and verifies event order, run IDs, the input fingerprint, the review decision, and the final answers. An interrupted or inconsistent stream stops the workflow. Refreshing the page resets the session.
+
+A [regression test](test/agent.test.js) makes both model replies say the case is approved while the statement is missing. It verifies that the application still blocks submission and creates no review task.
+
+## Live runs and recordings
+
+The hosted demo defaults to Gemini 3.5 Flash-Lite and also offers GLM-4.7-Flash through Workers AI. Opening the overview or the demo setup screen uses no inference quota. Starting a run, rerunning it, or changing the evidence in live mode starts a fresh comparison. The application does not cache live results.
+
+- **Language.** The interface supports English and Chinese. Switching languages preserves the active run and its raw replies. The next live run requests an answer in the selected language. The original documents remain in Chinese.
+- **Review status.** A yellow warning beside the explanation means submission is blocked. A green check means the file is ready for review or has a valid sign-off. The UI flags some explicit contradictions in English or Chinese. Those warnings leave the original reply and review decision intact.
+- **Slow or failed requests.** After eight seconds, you can switch models and restart both paths with the same records. Requests already sent may count toward quota. The hosted Worker allows approximately 12 comparisons and 60 total API requests per IP per minute at each Cloudflare location.
+- **Replay without a model.** Select the status at the top left of the demo, then **Model & rules** → **Play a recorded run**. The browser verifies [saved Qwen3-4B runs](public/runs/) and recomputes the rules locally. **Reset** returns to live mode.
+
+## Run locally
+
+Use Node.js 24 to match CI. The application and offline unit tests require no third-party runtime packages.
+
+```sh
+git clone https://github.com/paroniriaa/loan-proof.git
+cd loan-proof
 node --test
 node server/local.js
-~~~
+```
 
-打开 [localhost:8787](http://127.0.0.1:8787/)。默认请求本机 llama.cpp 的 OpenAI 兼容接口。要开始在线核验，先在独立终端启动模型。以下参数适用于已测试的 [llama.cpp](https://github.com/ggml-org/llama.cpp) 和 [Qwen3-4B GGUF](https://huggingface.co/Qwen/Qwen3-4B-GGUF)。
+Open [http://127.0.0.1:8787/](http://127.0.0.1:8787/). You can explore the overview and play a recording immediately. For live inference, choose one of the server configurations below.
 
-~~~sh
+### Local inference with llama.cpp
+
+The default [provider](server/provider.js) uses the OpenAI-compatible endpoint at `http://127.0.0.1:18467/v1`. Install [llama.cpp](https://github.com/ggml-org/llama.cpp), download [Qwen3-4B GGUF](https://huggingface.co/Qwen/Qwen3-4B-GGUF), and run this command in a second terminal from the directory containing the model file.
+
+```sh
 llama-server -m Qwen3-4B-Q4_K_M.gguf --alias Qwen3-4B-Q4_K_M --host 127.0.0.1 --port 18467 -c 16384 -np 2 --jinja --reasoning off --no-webui
-~~~
+```
 
-也可在**服务端**设置 LLM_BASE_URL、LLM_MODEL 和 LLM_KEY 切换至支持原生工具调用的 OpenAI 兼容接口，或设置 GEMINI_API_KEY 和可选的 GEMINI_MODEL 使用 [Gemini 适配器](server/gemini.js)。不要把密钥写进前端或 Git。缺少模型时可以点击演示页左上角模型名称，从「模型与规则」进入实测回放。
+### Other providers
 
-### 自行部署
+Set environment variables **on the server** before starting Node. Keep credentials out of browser code and Git.
 
-1. 登录 Cloudflare，按 [wrangler.jsonc](wrangler.jsonc) 配置 Workers AI 绑定和限流。把 [worker.js](worker.js) 允许的前端来源改成自己的 Pages 域名。使用 Wrangler 4 部署。用 `npx wrangler secret put GEMINI_API_KEY` 在提示符处输入服务端密钥。默认选用 `gemini-3.5-flash-lite`，项目限额可在 [AI Studio](https://aistudio.google.com/rate-limit) 查看。若只用 Workers AI，可将前端 `selected` 和后端 `DEFAULT_PROVIDER` 均设为 `glm`。未配置密钥时，显式指定 Gemini 的请求返回 503。
-2. 将 [public/app.js](public/app.js) 的 API 地址改为自己的 Worker，打开 GitHub Pages 的 GitHub Actions 发布方式。推送到 main 后，[工作流](.github/workflows/pages.yml)运行测试并仅发布构建产物。Worker 和网页分别部署，修改核验逻辑时需一起更新。
-3. 静态产物可用 `node tools/build.js` 生成。材料或口径变更后，使用 `node tools/capture.js` 重新采集五组真实记录，再跑测试。对外展示前，先在本地检查所有合成输入与返回内容。
+| Provider | Environment variables |
+| --- | --- |
+| OpenAI-compatible endpoint with native tool calling | `LLM_BASE_URL`, `LLM_MODEL`, and `LLM_KEY` if authentication is required |
+| [Gemini](server/gemini.js) | `GEMINI_API_KEY` and optionally `GEMINI_MODEL`. The local server selects Gemini when the key is set. |
 
-### 验证
+## API and event stream
 
-完整的浏览器走查使用单独安装的 Playwright 与 Chromium，可用 CHROME_PATH 指定本机 Chrome。浏览器测试会触发真实推理，可能消耗当前服务商的配额。
+The [API](src/api.js) accepts a single JSON field, `actions`, on POST requests. It rejects uploads, arbitrary prompts, and client-supplied decisions. An empty action list starts the initial case.
 
-~~~sh
+| Endpoint | Response |
+| --- | --- |
+| `GET /api/health` | Configured provider and model. No inference call. |
+| `POST /api/live` | Newline-delimited JSON (NDJSON) events for a live comparison. |
+| `POST /api/review` | A complete comparison as one JSON response. |
+| `POST /api/case` | Reconstructed case state and rule checks. No inference call. |
+
+With a model running, inspect a live stream from the local server.
+
+```sh
+curl -N http://127.0.0.1:8787/api/live -H 'Content-Type: application/json' -H 'Accept-Language: en' -d '{"actions":[]}'
+```
+
+The hosted Worker also accepts `X-Loan-Model: gemini` or `X-Loan-Model: glm` on `/api/live`. The local server uses its configured provider.
+
+Each event carries a run ID and elapsed server time in milliseconds. The stream reports model requests, tool calls and results, the review decision, complete answers, and a final `done` or `error` event. The input fingerprint covers the shared question, rules, and documents. It excludes language instructions and tool configuration.
+
+The [interface](public/app.js) displays the direct reply as soon as it arrives. When checks finish together, it spaces their presentation by 480 ms for readability. Reduced motion removes the delay. The run log preserves the original timestamps.
+
+## Deploy your own copy
+
+1. **Configure the API.** Set `ORIGIN` in [worker.js](worker.js) to your frontend origin, without a path. Review the Workers AI binding and rate limits in [wrangler.jsonc](wrangler.jsonc). Sign in to Cloudflare and deploy the Worker with Wrangler 4.
+2. **Choose a provider.** For Gemini, run `npx wrangler secret put GEMINI_API_KEY` and enter the key at the prompt. The default model is `gemini-3.5-flash-lite`. Check quotas in [AI Studio](https://aistudio.google.com/rate-limit). For a GLM-only deployment, set the hosted `selected` value in [public/app.js](public/app.js) and `DEFAULT_PROVIDER` in the Worker configuration to `glm`. Explicit Gemini requests without a key return HTTP 503.
+3. **Publish the frontend.** Set the hosted API URL in [public/app.js](public/app.js) to your Worker URL. Select GitHub Actions as the Pages source. On pushes to `main`, the [workflow](.github/workflows/pages.yml) runs the tests and publishes only the contents of `dist/`. Deploy both the Worker and frontend when shared verification logic changes.
+
+Run `node tools/build.js` to build the static site locally. After changing the sample records or rules, run `node tools/capture.js` with a working provider to regenerate the five [recordings](public/runs/). Inspect the synthetic inputs and model outputs, then rerun the tests and rebuild before publishing.
+
+## Browser checks
+
+Install Playwright and Chromium separately, or set `CHROME_PATH` to a local Chrome executable after installing Playwright. Start the local server before running the local checks.
+
+```sh
 node tools/ui-check.cjs
 node tools/smoke.cjs
 node tools/smoke.cjs https://paroniriaa.github.io/loan-proof/
 node tools/smoke.cjs https://paroniriaa.github.io/loan-proof/ glm
-~~~
+```
 
-样例中的企业、合同与金额均为虚构。仅覆盖固定格式的案例，限产品和工程演示。对照结果不代表任一模型的通用准确率，也不能用于真实授信、审计或付款。
+The [UI checks](tools/ui-check.cjs) simulate API failures and test replay. The [smoke tests](tools/smoke.cjs) make real model calls and may consume provider quota.
 
-页面的并列对照与可展开工具记录受到 [DataGate](https://github.com/yang00333/datagate) 启发。贷款凭证、核验规则、签认流程和工具实现均针对本例设计。
+## Scope and credits
+
+All companies, contracts, and amounts in the sample are fictional. Review tasks and sign-offs are simulated. The demo sends no external submissions and provides no production authentication or persistent audit trail. It cannot establish general model accuracy or support real lending, audit, or payment decisions.
+
+[DataGate](https://github.com/yang00333/datagate) inspired the side-by-side comparison and expandable tool logs. Loan Proof uses its own lending scenario, reconciliation rules, review workflow, and tools.
