@@ -1,7 +1,7 @@
 // The cover depicts the submitted figure. It is a link to the underlying excerpt,
 // not a computed balance or a preview of either answer.
 export function cover(t, amount) {
-  return `<button class="cover" data-action="sample" aria-label="${t('打开 M01 送审稿原文', 'Open source M01, the submission')}">
+  return `<button class="cover" id="cover-source" data-action="sample" aria-haspopup="dialog" aria-label="${t('打开 M01 送审稿原文', 'Open source M01, the submission')}">
   <svg viewBox="0 0 580 435" fill="none" aria-hidden="true">
   <defs>
     <pattern id="dots" width="16" height="16" patternUnits="userSpaceOnUse">

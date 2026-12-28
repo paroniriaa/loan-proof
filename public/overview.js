@@ -1,8 +1,7 @@
 import { btn, dual, github, icon } from './ui.js';
-import { cover } from './cover.js';
-import { resolveCase } from './src/case.js';
+import { cover } from './cover.js?v=3';
+import { fileButtons, termButtons, initialCase } from './workflow.js';
 
-const sample = resolveCase([]);
 export function header(en, demo) {
   const selected = demo
     ? 'demo'
@@ -40,10 +39,10 @@ export function overview(en, stage) {
       'M01',
       t('数据形式', 'Data format'),
       t(
-        '虚构的中文文本摘录，保留材料编号、页码与表格位置。',
-        'Synthetic Chinese text extracts with file IDs, page references and cell addresses.',
+        '虚构的中文摘录。点开材料查看原文和出处。',
+        'Open a file to see the original Chinese excerpt and its page or cell reference. All records are synthetic.',
       ),
-      'M01　M02　M03　M04　M05　M06',
+      null,
     ],
     [
       t('提款申请能证明钱到账了吗？', 'Did the requested funds arrive?'),
@@ -58,7 +57,7 @@ export function overview(en, stage) {
         '按申请编号查放款，或按材料编号定位原文。每次调用都保留参数和返回内容。',
         'Look up settlements by request ID or open a document by file ID. Each call records its arguments and result.',
       ),
-      'trace_drawdown　 read_loan_document',
+      ['trace_drawdown', 'read_loan_document'],
     ],
     [
       t('还款里的利息要扣掉吗？', 'How much of a payment reduces principal?'),
@@ -73,7 +72,7 @@ export function overview(en, stage) {
         '期初本金加当月实际放款，减当月归还本金。再与送审稿和银行期末余额核对。',
         'Opening principal plus settled draws less principal repaid. The result is compared with the draft and bank statement.',
       ),
-      'reconcile_principal',
+      ['reconcile_principal'],
     ],
     [
       t('金额对上就可以提交吗？', 'Is a matching balance enough?'),
@@ -88,46 +87,42 @@ export function overview(en, stage) {
         '模型没有提交或签认权限。经办人可尝试提交，复核人只签认当前这一版材料。',
         'The model cannot submit or sign. The operator requests review. Only the reviewer can sign the current version.',
       ),
-      'canSubmit　 approvalValid',
+      ['canSubmit', 'approvalValid'],
     ],
   ];
-  const [title, body, link, id, label, explanation, code] = contents[stage];
-  const technologies = [
+  const [title, body, link, id, label, explanation, keys] = contents[stage];
+  const capabilities = [
     [
       t('交互前端', 'Interface'),
-      'JavaScript · GitHub Pages',
+      t('同屏比较两种核验方式', 'Compare both reviews side by side'),
       t(
-        '中英文原地切换，两侧按事件流更新。',
-        'Switch languages in place and watch both paths update as events arrive.',
+        '保留模型原答，同时展示查证和复算过程，说明为何允许或拦截提交。可随时切换中英文，点开凭证核对原文。',
+        'Read the original answer alongside the evidence checks, calculations and reasons for a block. Switch languages or open the source records without restarting.',
       ),
-      'public/app.js',
     ],
     [
-      t('模型推理', 'Inference'),
-      'Gemini 3.5 Flash-Lite · GLM-4.7-Flash',
+      t('模型推理', 'AI review'),
+      t('同一个模型，两种查证方式', 'Give both paths the same evidence'),
       t(
-        '可切换云端模型。每轮两侧共用同一模型，本机可用 Qwen3。',
-        'Choose one cloud model for both paths. Qwen3 runs locally.',
+        '每轮让同一个模型读同一批材料。一边直接回答，另一边先查凭证再解释。即使两边金额相同，也能比较两份答复给出的依据。',
+        'The same model reads the same records twice. One answer is direct. The other follows a lookup and a balance check. Compare the evidence cited even when the amounts match.',
       ),
-      'worker.js',
     ],
     [
       'AI Harness',
-      'Cloudflare Workers · NDJSON',
+      t('让每次查证都有记录', 'Trace each evidence check'),
       t(
-        '校验调用权限，将工具结果和复核状态逐步发送给浏览器。',
-        'Validate tool permissions and stream results and review decisions to the browser.',
+        '模型只能查当前材料和关联流水，不能提交或签认。打开调用日志，可以看到查了什么、找到了哪些凭证，以及程序何时作出判断。',
+        'The model can look up current files and related transactions. Only people can submit or sign. The log shows each request, the evidence returned and when the system reached its decision.',
       ),
-      'src/agent.js',
     ],
     [
-      t('业务规则', 'Business rules'),
-      'JavaScript · Node.js',
+      t('业务规则', 'Review rules'),
+      t('金额对上了，还要核对材料', 'Check completeness as well as the balance'),
       t(
-        '前后端独立重算，检查金额、证据完整性与签认版本。',
-        'Browser and server cross-check balances, document coverage and signed versions.',
+        '缺少整月明细，即使差额为零也会拦截。补齐并核对一致后可提交复核。签认后若撤下关键明细，原签认随即失效，历史记录仍可查阅。',
+        'A zero gap still leaves submission blocked if the monthly statement is missing. Review can proceed once the records reconcile. Removing that statement invalidates the sign-off but preserves its history.',
       ),
-      'src/ledger.js',
     ],
   ];
   return `<section class="hero" aria-labelledby="title">
@@ -138,11 +133,11 @@ export function overview(en, stage) {
       <div class="cta"><a class="primary" href="#demo">${t('进入实时演示', 'Open live demo')}${icon('arrow')}</a>
         <a href="#workflow">${t('了解核验流程', 'Explore the workflow')}${icon('down')}</a></div>
     </div>
-    ${cover(t, (sample.result.declared / 100).toLocaleString('en-US'))}
+    ${cover(t, (initialCase.result.declared / 100).toLocaleString('en-US'))}
   </section>
   <section id="workflow" class="workbench">
     <div class="between"><h2>${t('AI Harness 如何核验一笔贷款？', 'How does the harness verify a loan?')}</h2>
-    <span class="hint">${t('选择环节，查看工作原理', 'Select a stage to explore')}</span></div>
+    <span class="hint">${t('选择核验环节，点开材料或术语查看详情', 'Choose a stage, then select a file or term')}</span></div>
     <div class="stations">${steps
       .map(([p, s, n], i) =>
         btn(
@@ -163,8 +158,8 @@ export function overview(en, stage) {
       .join('')}</div>
     <div class="topic" aria-live="polite">
       <div><h3>${title}</h3><p>${body}</p>
-        ${link ? btn('sample', link + icon('upRight'), 'text-action', 'data-id="' + id + '"') : '<a class="text-action" href="#demo">' + t('试试提交复核', 'Try submitting for review') + icon('arrow') + '</a>'}</div>
-      <div><h4>${label}</h4><p>${explanation}</p><code>${code}</code></div>
+        ${link ? btn('sample', link + icon('upRight'), 'text-action', 'id="browse-files" aria-haspopup="dialog" data-id="' + id + '"') : '<a class="text-action" href="#demo">' + t('试试提交复核', 'Try submitting for review') + icon('arrow') + '</a>'}</div>
+      <div><h4>${label}</h4><p>${explanation}</p>${keys ? termButtons(keys, en) : fileButtons(en)}</div>
     </div>
   </section>
   <section id="stack">
@@ -172,17 +167,12 @@ export function overview(en, stage) {
       <h2>${t('从原始材料<br>到复核记录', 'From source files <br>to a review trail')}</h2>
       <p>${t('演示使用固定格式的虚构材料，模拟内部复核。无需上传文件，也不会向外发送任务。', 'A simulated internal review using synthetic, fixed-format records. No uploads or external submissions.')}</p>
     </div>
-    <div class="technologies">${technologies
+    <dl class="capabilities">${capabilities
       .map(
-        ([
-          layer,
-          tech,
-          desc,
-          path,
-        ]) => `<a href="${github}/blob/main/${path}" target="_blank" rel="noreferrer">
-       <b>${layer}</b><div><strong>${tech}</strong><p>${desc}</p></div>${icon('upRight')}</a>`,
+        ([layer, title, description]) =>
+          `<div><dt>${layer}</dt><dd><strong>${title}</strong><p>${description}</p></dd></div>`,
       )
-      .join('')}</div>
+      .join('')}</dl>
   </section>
   <div class="endcap"><h2>${t('同一模型，同一批材料。亲自对比两种结果。', 'One model, one set of records. Compare both paths.')}</h2><a class="primary" href="#demo">${t('进入实时演示', 'Open live demo')}${icon('arrow')}</a></div>`;
 }

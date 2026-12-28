@@ -226,7 +226,8 @@ const viewText = viewSource
   .replace('./src/case.js', new URL('../src/case.js', import.meta.url).href)
   .replace('./ui.js', new URL('../public/ui.js', import.meta.url).href)
   .replace(
-    './details.js',
+    // Drop the static site's cache key when replacing this import with a data URL.
+    /\.\/details\.js(?:\?v=\d+)?/,
     'data:text/javascript;base64,' + Buffer.from(moduleText).toString('base64'),
   );
 const { renderDemo } = await import(

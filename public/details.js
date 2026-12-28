@@ -27,6 +27,14 @@ const titles = {
   提款申请书: 'Drawdown request',
   六月银行贷款明细: 'June loan statement',
 };
+export function documentTitle(d, en) {
+  return en ? titles[d.title] || d.title : d.title;
+}
+
+export function detailHeader(heading, en) {
+  return `<div class="section-header"><h2 id="dialogTitle">${esc(heading)}</h2>
+    ${btn('close', icon('M5 5l14 14M19 5 5 19') + (en ? ' Back' : ' 返回'))}</div>`;
+}
 const labels = {
   期初本金: 'Opening balance',
   放款本金: 'Drawdown',
@@ -197,7 +205,7 @@ export function warning(answer, result, en = false, side = 'direct') {
 
 export function renderDetails({ tab, cursor, state, result, run, source, local, en, events = [] }) {
   const tr = (zh, eng) => (en ? eng : zh);
-  const title = (d) => esc(en ? titles[d.title] || d.title : d.title);
+  const title = (d) => esc(documentTitle(d, en));
   const location = (d) =>
     esc(
       en
@@ -209,7 +217,13 @@ export function renderDetails({ tab, cursor, state, result, run, source, local, 
         : d.locator,
     );
   const event = (e) => esc(en ? eventText(e) : e.message);
-  const documentButton = (d, label, cls) => btn('doc', label, cls, `data-id="${esc(d.id)}"`);
+  const documentButton = (d, label, cls) =>
+    btn(
+      'doc',
+      label,
+      cls,
+      `data-id="${esc(d.id)}"` + (cls === 'active' ? ' aria-current="true"' : ''),
+    );
   const toolName = (name) =>
     ({
       trace_drawdown: tr('追查放款流水', 'Trace disbursement'),
@@ -470,9 +484,8 @@ export function renderDetails({ tab, cursor, state, result, run, source, local, 
       btn(key, label, key === active ? 'active' : '', key === active ? 'aria-current="page"' : ''),
     )
     .join('');
-  return `<div class="section-header"><h2 id="dialogTitle">${
-    active === 'evidence' ? tr('这笔余额是怎么算的？', 'How was this calculated?') : heading
-  }</h2>
-    ${btn('close', icon('M5 5l14 14M19 5 5 19') + tr(' 返回', ' Back'))}</div>
+  const dialogTitle =
+    active === 'evidence' ? tr('这笔余额是怎么算的？', 'How was this calculated?') : heading;
+  return `${detailHeader(dialogTitle, en)}
     <nav class="evidence-tabs" aria-label="${tr('核验详情', 'Review details')}">${buttons}</nav>${view()}`;
 }

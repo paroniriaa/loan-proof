@@ -1,6 +1,6 @@
 import { money } from './src/case.js';
 import { dual, esc, btn, icon } from './ui.js';
-import { warning } from './details.js';
+import { warning } from './details.js?v=3';
 
 const headline = (t, state, r) => {
   const linked = r.entries.find((e) => e.included && e.application);

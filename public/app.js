@@ -1,9 +1,10 @@
 import { resolveCase, fingerprint, inputFor } from './src/case.js';
 import { readRun, verifyRun } from './src/live.js';
 import { $, dual, btn, github } from './ui.js';
-import { header, overview } from './overview.js';
-import { renderDemo } from './demo.js';
-import { renderDetails } from './details.js';
+import { header, overview } from './overview.js?v=3';
+import { explain } from './workflow.js';
+import { renderDemo } from './demo.js?v=3';
+import { renderDetails } from './details.js?v=3';
 
 const local = ['127.0.0.1', 'localhost'].includes(location.hostname);
 const API = local ? '' : 'https://loan-proof-api.paroniriaa.workers.dev';
@@ -20,6 +21,7 @@ let stage = 1,
   demo = false,
   currentTab = '',
   cursor = '',
+  returnFocusId = '',
   active;
 const initial = () => ({
   ...resolveCase([]),
@@ -70,17 +72,20 @@ function errorText(code) {
   );
 }
 function detailContent() {
-  $('inside').innerHTML = renderDetails({
-    ...session,
-    tab: currentTab,
-    cursor,
-    en,
-    source: sourceLabel(),
-    local,
-  });
-  // The overview only previews raw source files.
-  if (!demo) $('inside').querySelector('.evidence-tabs').hidden = true;
-  else if (session.busy)
+  if (currentTab === 'explain') {
+    $('inside').innerHTML = explain(cursor, en);
+  } else {
+    $('inside').innerHTML = renderDetails({
+      ...session,
+      tab: currentTab,
+      cursor,
+      en,
+      source: sourceLabel(),
+      local,
+    });
+    if (!demo) $('inside').querySelector('.evidence-tabs').hidden = true;
+  }
+  if (session.busy)
     $('inside')
       .querySelectorAll('[data-action="replay"]')
       .forEach((b) => (b.disabled = true));
@@ -94,7 +99,16 @@ function openTab(tab, id = '') {
   detailContent();
   if (!dialog.open) dialog.showModal();
   dialog.scrollTop = 0;
+  if (!demo && tab === 'docs') {
+    $('inside').querySelector('.tabs .active').focus({ preventScroll: true });
+  }
 }
+// A language change replaces the original button, so native focus restoration alone is insufficient.
+dialog.addEventListener('close', () => {
+  if (dialog.open) return;
+  if (!demo && returnFocusId) $(returnFocusId)?.focus({ preventScroll: true });
+  returnFocusId = '';
+});
 function updateClock() {
   const clock = $('elapsed');
   if (!clock) return;
@@ -313,7 +327,12 @@ document.addEventListener('click', (e) => {
       localStorage.setItem('loan-proof-lang', en ? 'en' : 'zh');
     } catch {}
     layout();
-    if (dialog.open) detailContent();
+    if (dialog.open) {
+      if (session.busy && currentTab !== 'logs') detailContent();
+      $('inside').querySelector('[data-action="language"]').focus({ preventScroll: true });
+    } else {
+      $('header').querySelector('[data-action="language"]').focus({ preventScroll: true });
+    }
     return;
   }
   if (a === 'stage') {
@@ -323,7 +342,11 @@ document.addEventListener('click', (e) => {
     return;
   }
   if (a === 'close') return dialog.close();
-  if (a === 'sample' || a === 'doc') return openTab('docs', b.dataset.id || 'M01');
+  if (!demo && (a === 'sample' || a === 'explain')) {
+    returnFocusId = b.id;
+    return openTab(a === 'sample' ? 'docs' : 'explain', b.dataset.id || 'M01');
+  }
+  if (a === 'doc') return openTab('docs', b.dataset.id || 'M01');
   if (!demo) return;
   if (['logs', 'docs', 'evidence', 'history', 'source'].includes(a)) return openTab(a);
   if (dialog.open) dialog.close();
