@@ -1,13 +1,26 @@
+# Keep locally installed tools and packages out of version control.
 node_modules/
+# Ignore environment overrides that can contain provider credentials.
 .env*
+# Allow a shareable example file with placeholder values.
 !.env.example
+# Keep local Worker variables and secrets private.
 .dev.vars*
+# Wrangler manages its own local development state.
 .wrangler/
+# Rebuild the Pages site from public assets and shared modules.
 dist/
+# Ignore generated check artifacts while keeping replay data in public/runs.
 artifacts/
+# Leave runtime logs on the machine that produced them.
 *.log
+# Exclude local PEM certificates and keys.
 *.pem
+# Keep model weights used by llama.cpp outside the repository.
 *.gguf
+# Skip generated or downloaded ZIP archives.
 *.zip
+# Ignore Finder's per-directory metadata.
 .DS_Store
+# Match local overrides such as settings.local.js while keeping server/local.js.
 *.local.*

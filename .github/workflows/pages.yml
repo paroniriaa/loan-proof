@@ -1,38 +1,52 @@
+# Publish the static frontend through Pages. Deploy the API Worker separately.
 name: Verify and publish Loan Proof
+# Run on pushes to main or on a manual dispatch from GitHub Actions.
 on:
   push:
     branches: [main]
   workflow_dispatch:
+# Give verification read access to the repository and scope writes to publishing.
 permissions:
   contents: read
+# Serialize releases in one group and let the active deployment finish.
 concurrency:
   group: loan-proof-pages
   cancel-in-progress: false
+# Pass the built site from verification to publishing as a Pages artifact.
 jobs:
+  # Verify the project on a clean Ubuntu runner before building the site.
   test-build:
     runs-on: ubuntu-latest
     steps:
+      # Check out the sources without leaving Git credentials for later steps.
       - uses: actions/checkout@v7
         with:
           persist-credentials: false
+      # Use Node 24 for both the built-in test runner and the static build.
       - uses: actions/setup-node@v7
         with:
           node-version: 24
+      # Stop on a failing test or a syntax error in the browser entry point.
       - run: node --test
       - run: node --check public/app.js && node tools/build.js
+      # Upload only dist so the deployment contains the files chosen by tools/build.js.
       - uses: actions/upload-pages-artifact@v5
         with:
           path: dist
+  # Wait for a successful build before handing its artifact to Pages.
   publish:
     needs: test-build
+    # Allow this job to publish Pages and request an identity token for deployment.
     permissions:
       pages: write
       id-token: write
+    # Link the Pages environment to the URL returned by the deploy step.
     environment:
       name: github-pages
       url: ${{ steps.deploy.outputs.page_url }}
     runs-on: ubuntu-latest
     steps:
+      # Deploy the verified artifact and expose its page URL under the deploy step ID.
       - name: Publish
         id: deploy
         uses: actions/deploy-pages@v5

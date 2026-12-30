@@ -2,12 +2,17 @@ import { btn, dual, esc, icon } from './ui.js';
 import { detailHeader, documentTitle } from './details.js?v=3';
 import { money, resolveCase } from './src/case.js';
 
+// Build the overview from the original six files, independent of later edits in the demo.
 export const initialCase = resolveCase([]);
 
+// Describe what each tool or review check does, with a case example and its limits.
 function terms(en) {
+  // Keep the tool keys stable while translating the explanations.
   const t = dual(en);
+  // Convert integer fen to millions of yuan in English or units of ten thousand yuan in Chinese.
   const amount = (fen) =>
     en ? 'CNY ' + (fen / 100_000_000).toLocaleString('en-US') + ' million' : money(fen) + ' 万元';
+  // Use the initial audit for the submitted principal, the reconstruction and their difference.
   const { declared, calculated, gap } = initialCase.result;
   return {
     trace_drawdown: {
@@ -88,8 +93,10 @@ function terms(en) {
   };
 }
 
+// Give each sample file a stable button ID to restore focus when the dialog closes.
 export function fileButtons(en) {
   return `<div class="file-shortcuts">${initialCase.state.docs
+    // Give each shortcut the ID needed to select the same file in the document browser.
     .map((doc) =>
       btn(
         'sample',
@@ -101,9 +108,12 @@ export function fileButtons(en) {
     .join('')}</div>`;
 }
 
+// Render the selected term keys as buttons that open their definitions.
 export function termButtons(keys, en) {
+  // Look up the localized title of each key for the button's accessible name.
   const entries = terms(en);
   return `<div class="term-shortcuts">${keys
+    // Pass the glossary key through unchanged when translating the button label.
     .map((key) =>
       btn(
         'explain',
@@ -115,12 +125,18 @@ export function termButtons(keys, en) {
     .join('')}</div>`;
 }
 
+// Build a definition dialog only for keys owned by the term table.
 export function explain(key, en) {
+  // Use the requested language for both the shared labels and the term lookup.
   const t = dual(en);
+  // Build the localized glossary using amounts from the initial audit.
   const entries = terms(en);
   if (!Object.hasOwn(entries, key)) throw Error('Unknown workflow term');
+  // Separate the definition, case example and limitation so readers can compare them.
   const { title, purpose, example, limit } = entries[key];
+  // Group the two review decisions under a status heading and the other entries under tools.
   const status = key === 'canSubmit' || key === 'approvalValid';
+  // Choose the dialog heading without renaming the underlying tool or status key.
   const heading = status ? t('复核状态', 'Review status') : t('工具说明', 'Tool guide');
   return `${detailHeader(heading, en)}
     <article class="definition">

@@ -1,4 +1,5 @@
 <!doctype html>
+<!-- Start in Chinese. The app restores the saved interface language when it builds the header. -->
 <html lang="zh-CN">
   <head>
     <meta charset="utf-8" />
@@ -9,18 +10,31 @@
       content="Loan Proof · 融资材料智能核验。了解 AI 如何追查放款，程序如何重算本金、拦截缺件，并实时对比同一模型的两种工作方式。"
     />
     <title>Loan Proof · 融资材料智能核验</title>
+    <!-- The same document and check mark appear in the browser tab and the project header. -->
     <link rel="icon" type="image/svg+xml" href="./mark.svg" />
+    <!-- Load shared typography and status colors first, then the page-specific layouts and
+       overrides. -->
     <link rel="stylesheet" href="./style.css?v=2" />
     <link rel="stylesheet" href="./showcase.css?v=3" />
+    <!-- The module runs after parsing, so app.js can bind the containers and handle the
+       initial URL. -->
     <script type="module" src="./app.js?v=3"></script>
   </head>
   <body>
     <div class="wrap">
+      <!-- The header tracks navigation and language independently of live comparison updates. -->
       <header id="header"></header>
+      <!-- Render either the project overview or the current comparison in this focusable
+         container. -->
       <main id="main" tabindex="-1"></main>
+      <!-- The footer exposes case history only after a run has been verified. -->
       <footer id="footer"></footer>
     </div>
+    <!-- Keep the dialog outside main so redrawing a comparison preserves the open dialog and
+       focus handling. -->
     <dialog id="dialog" aria-labelledby="dialogTitle"><section id="inside"></section></dialog>
+    <!-- The overview, document browser and review workflow all require the JavaScript entry
+       point. -->
     <noscript>请开启 JavaScript 运行这份演示。 Enable JavaScript to run Loan Proof.</noscript>
   </body>
 </html>

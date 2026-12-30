@@ -2,12 +2,15 @@ import { btn, dual, github, icon } from './ui.js';
 import { cover } from './cover.js?v=3';
 import { fileButtons, termButtons, initialCase } from './workflow.js';
 
+// Build the shared navigation for both the overview and the live comparison.
 export function header(en, demo) {
+  // Use the demo state or a known section anchor to mark the current navigation link.
   const selected = demo
     ? 'demo'
     : ['workflow', 'stack'].includes(location.hash.slice(1))
       ? location.hash.slice(1)
       : 'home';
+  // Translate the navigation and label the language switch with its destination.
   const t = dual(en);
   return `<a class="brand" href="#home"><img src="./mark.svg" alt="" width="35" height="35"><b>Loan Proof</b></a>
   <nav class="pages" aria-label="${t('主导航', 'Navigation')}">
@@ -20,14 +23,18 @@ export function header(en, demo) {
     <a href="${github}" target="_blank" rel="noreferrer">${icon('git')} GitHub ${icon('upRight')}</a>
   </div>`;
 }
+// Render the overview with a single workflow panel for the stage chosen in app.js.
 export function overview(en, stage) {
+  // Resolve both the static copy and the selected stage in the current language.
   const t = dual(en);
+  // Each button uses its icon, title and role. Its index also selects the matching content below.
   const steps = [
     ['stack', t('整理材料', 'Source files'), t('输入', 'Input')],
     ['search', t('追查凭证', 'Trace evidence'), t('模型调用工具', 'Tool call')],
     ['sum', t('逐笔复算', 'Reconcile'), t('程序执行规则', 'Rule engine')],
     ['shield', t('控制提交', 'Review gate'), t('交给复核人', 'Human review')],
   ];
+  // Match the button order. The last stage opens the demo instead of a single document.
   const contents = [
     [
       t('先看申报数来自哪里', 'Start with the source of the claim'),
@@ -90,7 +97,9 @@ export function overview(en, stage) {
       ['canSubmit', 'approvalValid'],
     ],
   ];
+  // The selected entry supplies a question, a source link and either term keys or file shortcuts.
   const [title, body, link, id, label, explanation, keys] = contents[stage];
+  // Each row of the technology list pairs a layer with its responsibility and a concrete example.
   const capabilities = [
     [
       t('交互前端', 'Interface'),
@@ -125,6 +134,8 @@ export function overview(en, stage) {
       ),
     ],
   ];
+  // Convert the declared amount from fen to yuan for the cover. Map each stage to a button
+  // with its index and pressed state, then render each technology layer as a definition.
   return `<section class="hero" aria-labelledby="title">
     <div class="pitch">
       <div class="eyebrow"><i></i>${t('融资材料智能核验', 'Loan verification')} <span>/</span> AI Harness</div>
@@ -139,6 +150,7 @@ export function overview(en, stage) {
     <div class="between"><h2>${t('AI Harness 如何核验一笔贷款？', 'How does the harness verify a loan?')}</h2>
     <span class="hint">${t('选择核验环节，点开材料或术语查看详情', 'Choose a stage, then select a file or term')}</span></div>
     <div class="stations">${steps
+      // Pair each stage button's index with its matching explanation and pressed state.
       .map(([p, s, n], i) =>
         btn(
           'stage',
@@ -169,6 +181,7 @@ export function overview(en, stage) {
     </div>
     <dl class="capabilities">${capabilities
       .map(
+        // Render the layer, purpose and description as a definition list without navigation links.
         ([layer, title, description]) =>
           `<div><dt>${layer}</dt><dd><strong>${title}</strong><p>${description}</p></dd></div>`,
       )

@@ -1,20 +1,35 @@
 * {
   box-sizing: border-box;
 }
+/* Shared palette for the overview, comparison panels and evidence viewer. */
 :root {
+  /* High-contrast ink for headings and the dark action bar. */
   --ink: #182f36;
+  /* Default body text on the light page. */
   --text: #263f46;
+  /* Secondary labels, timestamps and inactive controls. */
   --dim: #586d70;
+  /* Warm page background behind the white panels. */
   --paper: #f8f7f2;
+  /* Hairline dividers between panels, values and rows. */
   --line: #d9dfda;
+  /* Primary actions, active navigation and amounts that need attention. */
   --accent: #b74217;
+  /* Warning text for missing evidence. */
   --amber: #a93b12;
+  /* Warm background paired with the warning color. */
   --pale: #fceddf;
+  /* Foreground for successful checks and available actions. */
   --jade: #006959;
+  /* Pale background for positive status indicators. */
   --green: #e4f4ee;
+  /* Foreground for errors and disputed results. */
   --red: #992942;
+  /* Tinted background for errors and blocked differences. */
   --pink: #fbe9ed;
+  /* White surface token for use against the paper background. */
   --white: #fff;
+  /* Muted surface used before a decision is available. */
   --soft: #f1f4f2;
   font:
     16px/1.65 'Inter',
@@ -51,6 +66,7 @@ button:disabled {
   opacity: 0.54;
   cursor: wait;
 }
+/* Keep keyboard focus visible on actions, navigation and expandable details. */
 button:focus-visible,
 a:focus-visible,
 summary:focus-visible {
@@ -80,6 +96,7 @@ button {
 button:not(:disabled):active {
   transform: translateY(1px);
 }
+/* Let main take the remaining vertical space between the shared header and footer. */
 .wrap {
   max-width: 1348px;
   width: 91%;
@@ -153,6 +170,7 @@ a:hover,
 .source-link:hover {
   color: var(--accent);
 }
+/* The activity dot communicates the run state separately from the review decision badge. */
 .live,
 .badge:before {
   display: inline-block;
@@ -263,6 +281,7 @@ h3 {
   font-size: 18px;
   color: var(--ink);
 }
+/* Both comparison columns must shrink to fit even when a model returns long text. */
 .comparison {
   display: grid;
   grid-template-columns: minmax(0, 36fr) minmax(0, 64fr);
@@ -309,6 +328,7 @@ small {
   border-radius: 6px;
   font-size: 15px;
 }
+/* Each panel sets its own status foreground and background for the badge and decision summary. */
 .badge {
   display: inline-flex;
   align-items: center;
@@ -327,17 +347,24 @@ small {
   content: '';
 }
 .warn {
+  /* Incomplete evidence uses a warning foreground. */
   --status: var(--amber);
+  /* Match the warning text with a light background. */
   --wash: var(--pale);
 }
 .ok {
+  /* A positive review state uses jade text. */
   --status: var(--jade);
+  /* Repeat the positive status in the background. */
   --wash: var(--green);
 }
 .danger {
+  /* Highlight conflicting evidence with the error foreground. */
   --status: var(--red);
+  /* Apply the corresponding error tint to the decision summary. */
   --wash: var(--pink);
 }
+/* Preserve the model's original wording and line breaks alongside any contradiction warning. */
 .model-copy {
   padding: 16px 0 20px;
   flex: 1;
@@ -381,6 +408,7 @@ blockquote {
   color: var(--dim);
   font-weight: 500;
 }
+/* Keep declared principal, reconstructed principal and the gap aligned across workflow steps. */
 .totals {
   display: grid;
   grid-template-columns: 1fr 1fr 0.86fr;
@@ -408,6 +436,7 @@ blockquote {
   letter-spacing: -0.02em;
   font-variant-numeric: tabular-nums;
 }
+/* Emphasize a nonzero gap independently of whether the documents are complete. */
 .figure strong.diff {
   color: var(--accent);
 }
@@ -439,6 +468,7 @@ blockquote {
   align-items: center;
   gap: 9px;
 }
+/* Reserve the action bar for the next step in the current case. */
 .toolbar {
   background: var(--ink);
   color: #fff;
@@ -489,6 +519,7 @@ footer button.link {
   border-left: 1px solid #aab7b2;
   height: 15px;
 }
+/* Keep the blocked submission, outstanding evidence and unsent draft together. */
 .stop {
   border-radius: 16px;
   background: white;
@@ -569,6 +600,7 @@ footer button.link {
   color: var(--dim);
   font-size: 15px;
 }
+/* Use the same modal shell for documents, evidence, history and model traces. */
 dialog {
   border: none;
   border-radius: 18px;
@@ -583,12 +615,14 @@ dialog {
 dialog::backdrop {
   background: #0e242aa3;
 }
+/* Prevent scrolling the underlying page while the evidence viewer is open. */
 body:has(dialog[open]) {
   overflow: hidden;
 }
 #inside {
   padding: 0 28px 26px;
 }
+/* Keep the current dialog title and controls visible as long records scroll. */
 .section-header {
   position: sticky;
   top: 0;
@@ -617,6 +651,7 @@ body:has(dialog[open]) {
   border-color: var(--accent);
   color: var(--accent);
 }
+/* Place the selected evidence beside the ledger rows that refer to it. */
 .evidence-grid {
   display: grid;
   grid-template-columns: 1fr 1fr;
@@ -665,6 +700,7 @@ body:has(dialog[open]) {
   border-bottom: 1px dashed #879b95;
   text-align: left;
 }
+/* Preserve the line structure of each Chinese source extract and highlight key fields. */
 .original {
   overflow-wrap: anywhere;
   white-space: pre-wrap;
@@ -713,6 +749,7 @@ summary {
   cursor: pointer;
   overflow-wrap: anywhere;
 }
+/* Wrap long tool payloads and identifiers within the dialog. */
 pre {
   padding: 16px;
   background: #162f36;
@@ -740,6 +777,7 @@ pre {
   background: var(--pale);
   color: var(--amber);
 }
+/* Align action history entries by version and event description. */
 .record {
   padding: 10px 0;
   display: grid;
@@ -786,6 +824,7 @@ pre {
 .loading-line:last-child {
   width: 67%;
 }
+/* Pulse pending work while the model is running. */
 @keyframes breathe {
   from {
     opacity: 0.4;
@@ -863,6 +902,7 @@ pre {
     padding-left: 20px;
   }
 }
+/* Stack the evidence list and source viewer when two columns would squeeze the text. */
 @media (max-width: 840px) {
   .wrap {
     width: 92%;
@@ -1141,6 +1181,7 @@ pre {
     font-size: 12px;
   }
 }
+/* Respect reduced-motion settings when progress events redraw the page. */
 @media (prefers-reduced-motion: reduce) {
   * {
     animation: none !important;
@@ -1169,6 +1210,7 @@ pre {
     font-size: 13px;
   }
 }
+/* On phones the base toolbar sticks near the bottom. The demo narrows this behavior to launch. */
 @media (max-width: 590px) {
   .toolbar {
     position: sticky;

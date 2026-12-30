@@ -1,15 +1,26 @@
 {
+  // Identify the hosted API deployment independently of the Pages site.
   "name": "loan-proof-api",
+  // Route incoming requests to the default fetch handler in worker.js.
   "main": "worker.js",
+  // Pin the runtime compatibility date for this Worker.
   "compatibility_date": "2026-12-17",
+  // Enable redirect error handling for outbound fetch requests.
   "compatibility_flags": ["fetch_redirect_error"],
+  // Expose the API on the workers.dev hostname used by the frontend.
   "workers_dev": true,
+  // Prefer Gemini when its key is available. Supply the key as a separate Worker secret.
   "vars": { "DEFAULT_PROVIDER": "gemini" },
+  // Disable version-specific preview URLs while keeping the main endpoint available.
   "preview_urls": false,
+  // Expose Workers AI through env.AI for the GLM provider.
   "ai": { "binding": "AI" },
   // Counters are approximate and local to each Cloudflare location.
+  // Use separate counter namespaces for general traffic and model comparisons.
   "ratelimits": [
+    // Allow 60 API requests per IP in 60 seconds, including case and health reads.
     { "name": "API_LIMIT", "namespace_id": "6310841", "simple": { "limit": 60, "period": 60 } },
+    // Apply an additional shared limit of 12 live or review requests per IP in 60 seconds.
     { "name": "REVIEW_LIMIT", "namespace_id": "6310842", "simple": { "limit": 12, "period": 60 } }
   ]
 }

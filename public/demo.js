@@ -2,8 +2,11 @@ import { money } from './src/case.js';
 import { dual, esc, btn, icon } from './ui.js';
 import { warning } from './details.js?v=3';
 
+// Choose the question for this case step before rendering either answer.
 const headline = (t, state, r) => {
+  // For a partial draw, find the counted transaction linked to the request.
   const linked = r.entries.find((e) => e.included && e.application);
+  // The opening question quotes the submitted principal in units of ten thousand yuan.
   const n = money(r.declared);
   return {
     initial: t(
@@ -22,7 +25,9 @@ const headline = (t, state, r) => {
   }[state.step];
 };
 
+// Return one color, badge, decision and reason in priority order for the current audit.
 function verdict(t, r, state) {
+  // Check issue codes independently of how the messages are translated.
   const has = (code) => r.issues.some((i) => i.code === code);
   if (r.approvalValid)
     return [
@@ -44,7 +49,9 @@ function verdict(t, r, state) {
         'Complete statement. The bank balance, calculation and claim agree.',
       ),
     ];
+  // Reuse the blocked verdict while giving the reader the most relevant cause.
   const stop = t('暂不能提交复核', 'Submission blocked');
+  // After withdrawal, explain the inactive sign-off before listing other issues.
   if (state.signoffs.some((s) => !s.active))
     return [
       'danger',
@@ -95,11 +102,13 @@ function verdict(t, r, state) {
     ),
   ];
 }
+// Render each label and escaped amount, highlighting only rows marked as discrepancies.
 function totals(rows) {
   return (
     '<div class="totals">' +
     rows
       .map(
+        // Escape the displayed amount and emphasize only the row marked as a difference.
         ([title, value, diff]) =>
           `<div class="figure"><span>${title}</span><strong class="${diff ? 'diff' : ''}">${esc(value)}</strong></div>`,
       )
@@ -107,6 +116,7 @@ function totals(rows) {
     '</div>'
   );
 }
+// Show the unsent draft, missing evidence and task count after a blocked submission.
 function block(t, r, state, busy) {
   return `<section class="stop"><div class="stop-top">${icon('lock')}<div>
     <h1>${t('提交已拦截，复核人没有收到任务。', 'Submission blocked. No review task was created.')}</h1>
@@ -128,14 +138,18 @@ function block(t, r, state, busy) {
     <div class="actions">${btn('back', t('返回核验', 'Back'))}${btn('addStatement', t('补入六月完整贷款明细', 'Add June statement') + icon('arrow'), 'primary', busy ? 'disabled' : '')}</div></div>
     </section><p class="notice">${t('本例要求差额为零、明细覆盖整月、期末余额一致且无冲突，才允许提交复核。', 'Review requires a zero gap, complete coverage, matching closing balances and no conflicting records.')}</p>`;
 }
+// Show server milliseconds as seconds. Rows without event times get no timestamp.
 const time = (e) => (e && Number.isFinite(e.ms) ? (e.ms / 1000).toFixed(2) + ' s' : '');
+// Summarize a refused call, a document read or a draw lookup in a single timeline row.
 function toolSummary(tool, t) {
   if (!tool.ok) return t('工具请求被拒绝', 'Tool request refused');
   if (tool.name === 'read_loan_document')
     return t('已读取原件 ', 'Read document ') + tool.result.id;
+  // Collect unique transaction IDs from matching excerpts and skip lines without a draw.
   const refs = [
     ...new Set(tool.result.matches.map((x) => x.text.match(/流水 (T-\d+)/)?.[1]).filter(Boolean)),
   ];
+  // Keep the application ID visible even when no settlement was found.
   const id = tool.args.application_id;
   return (
     id +
@@ -144,19 +158,33 @@ function toolSummary(tool, t) {
       : t(' 未查到放款流水', ' · No matching bank draw'))
   );
 }
+// Build the verification timeline from live events or the trace in a completed recording.
 function tracks(t, state, r, events, run, failed, gateText, replay) {
+  // Find the request for a given phase to explain what the model is still working on.
   const request = (phase) => events.find((e) => e.type === 'request' && e.phase === phase);
+  // Keep tool events for their timestamps. Prefer the complete trace when available.
   const toolEvents = events.filter((e) => e.type === 'tool-result');
+  // Recordings supply a complete trace without intermediate events.
   const tools = run?.harness.trace || toolEvents.map((e) => e.tool);
+  // Show each model lookup separately from the required policy calculation.
   const selected = tools.filter((x) => x.source === 'model');
+  // The application supplies the one mandatory calculation shown after the selected lookups.
   const policy = tools.find((x) => x.source === 'policy');
+  // The latest tool start identifies work that may still be pending.
   const started = events.filter((e) => e.type === 'tool-start').at(-1);
+  // Track the explanation and the gate separately because they arrive at different times.
   const explained = events.find((e) => e.type === 'answer' && e.side === 'harness');
+  // The gate makes the decision visible before the explanation is ready.
   const gate = events.find((e) => e.type === 'gate');
+  // Accumulate rows in the order readers follow the checks.
   const rows = [];
+  // Append one step with a progress marker, description and optional completion time.
   function line(label, desc, e, active, emphasis = '', meaning = '') {
+    // A failed run must not leave unfinished steps marked as running.
     const status = e ? 'finished' : active && !failed ? 'running' : 'standby';
+    // Use a lock or warning icon for exceptions and a check for ordinary completion.
     const symbol = { halt: 'lock', attention: 'attention' }[emphasis] || 'check';
+    // Expose the meaning of a completed marker to assistive technology and on hover.
     const accessible =
       e && meaning ? ` role="img" aria-label="${esc(meaning)}" title="${esc(meaning)}"` : '';
     rows.push(`<li class="${status} ${emphasis}"><i${accessible}>${e ? icon(symbol) : rows.length + 1}</i>
@@ -174,6 +202,7 @@ function tracks(t, state, r, events, run, failed, gateText, replay) {
       request('select'),
     );
   } else
+    // Match each model lookup to its live event by position. Replays may have no event.
     for (const [i, tool] of selected.entries()) {
       line(
         tool.name === 'trace_drawdown'
@@ -185,9 +214,12 @@ function tracks(t, state, r, events, run, failed, gateText, replay) {
         tool.ok ? '' : 'halt',
       );
     }
+  // Include only counted entries and format their signs to reproduce the policy calculation.
   const math =
     policy?.result.entries
+      // Exclude applications, duplicate confirmations and settlements outside June.
       .filter((e) => e.counted)
+      // Add a plus sign only between terms and preserve the sign of each repayment.
       .map((e, i) => (i && !e.change.startsWith('-') ? '+ ' : '') + e.change.replace('-', '− '))
       .join(' ') +
     ' = ' +
@@ -200,6 +232,7 @@ function tracks(t, state, r, events, run, failed, gateText, replay) {
     policy && (toolEvents.at(-1) || {}),
     started?.source === 'policy',
   );
+  // A verified replay supplies the decision even without a separate gate event.
   const checked = gate || (replay && run);
   line(
     checked && !r.eligible ? t('规则拦截', 'Block') : t('检查提交', 'Check rules'),
@@ -215,6 +248,7 @@ function tracks(t, state, r, events, run, failed, gateText, replay) {
   // The explanation reflects the verified review gate, never the prose or HTTP status.
   // A valid signed version has already passed and cannot be submitted a second time.
   const passed = r.canSubmit || r.approvalValid;
+  // Give the explanation icon a label that distinguishes a signed case from one ready for review.
   const hint = !passed
     ? t('不可提交，请注意拦截原因', 'Submission blocked. Check the reason.')
     : r.approvalValid
@@ -234,7 +268,9 @@ function tracks(t, state, r, events, run, failed, gateText, replay) {
   );
   return '<ol class="timeline">' + rows.join('') + '</ol>';
 }
+// Offer the next case action alongside a shortcut to an independent example.
 function nextStep(t, state) {
+  // Select the toolbar heading, explanation, action key and button label as one step.
   const [title, desc, action, caption] = {
     initial: [
       t('补一份凭证再试', 'Add the bank receipt'),
@@ -279,6 +315,7 @@ function nextStep(t, state) {
       t('回到初始材料', 'Back to initial files'),
     ],
   }[state.step];
+  // Offer the partial draw when July is already selected or is the main next action.
   const more = action === 'july' || state.step === 'july';
   return [
     title,
@@ -291,6 +328,7 @@ function nextStep(t, state) {
   ];
 }
 
+// Compose the comparison, alerts and controls from the session passed in by app.js.
 export function renderDemo({
   state,
   result: r,
@@ -306,11 +344,15 @@ export function renderDemo({
   caseAction,
   selected,
 }) {
+  // Select display text without translating any recorded model replies.
   const t = dual(en);
+  // Number the five main steps from one. A zero index marks a separate example.
   const idx = ['initial', 'receipt', 'complete', 'signed', 'withdrawn'].indexOf(state.step) + 1;
+  // Label an independent scenario separately from the numbered main workflow.
   const progress = idx
     ? t('主线 ', 'Step ') + '0' + idx + ' / 05'
     : t('独立样本', 'Alternate case');
+  // Prefer the model reported by the run or its first event, then use the configured label.
   const model =
     (run || events[0])?.model?.split('/').at(-1) ||
     (local
@@ -318,6 +360,7 @@ export function renderDemo({
       : selected === 'gemini'
         ? 'gemini-3.5-flash-lite'
         : 'glm-4.7-flash');
+  // Allow cloud model selection only while idle and before a result is available.
   const chooser =
     selected && !busy && !run
       ? `<select id="model-choice" aria-label="${t('两侧共用模型', 'Shared model')}">
@@ -325,19 +368,27 @@ export function renderDemo({
         <option value="glm" ${selected === 'glm' ? 'selected' : ''}>GLM-4.7-Flash</option>
       </select>`
       : '';
+  // Keep source, files, logs and reset controls available even on the blocked screen.
   const menu = `<div class="run-menu"><div class="inline">${btn('source', '<i class="live ' + (busy ? 'busy' : run && !replay ? 'on' : '') + '"></i><span class="model-status">' + esc(source) + (chooser ? '' : ' · ' + esc(model)) + '</span>', 'link', 'id="source"')}${chooser}${btn('docs', icon('doc') + state.docs.length + t(' 份相同材料', ' shared files'), 'link')}</div>
   <div class="inline">${btn('logs', icon('trace') + t('调用日志', 'Run log'), 'link')}${run && !busy ? btn('retry', icon('bolt') + t('重新实时推理', 'Run live again'), 'link') : ''}${btn('reset', icon('reset') + t('重新开始', 'Reset'), 'link')}</div></div>`;
+  // Announce a failure above whichever view is active.
   const failed = failure ? '<p class="error" role="alert">' + esc(failure) + '</p>' : '';
   if (showBlock) return menu + failed + block(t, r, state, busy);
+  // Apply the same audit decision to the badge, colors and explanation.
   const [tone, badge, gate, reason] = verdict(t, r, state);
+  // Show the direct reply as it arrives, then use the reply from the verified run.
   const direct = events.find((e) => e.side === 'direct' && e.type === 'answer');
+  // Keep the original answer visible when the event stream becomes a completed run.
   const text = run?.direct.answer || direct?.answer;
   // The live reader has already checked this gate against the browser audit.
   // Show its findings now, but hold actions until the entire pair is verified.
   const hasGate = !!run || (busy && events.some((e) => e.type === 'gate'));
+  // Find the tool-assisted reply independently of the direct side.
   const answer =
     run?.harness.answer ?? events.find((e) => e.type === 'answer' && e.side === 'harness')?.answer;
+  // Distinguish an outstanding direct request from an idle, completed or interrupted one.
   const requested = events.some((e) => e.side === 'direct' && e.type === 'request');
+  // Show a pending indicator only for a direct request that still awaits its reply.
   const leftStatus = text
     ? time(direct) || t('已返回', 'Received')
     : requested && !failure
@@ -345,10 +396,12 @@ export function renderDemo({
       : failure
         ? t('中断', 'Stopped')
         : t('文字答复', 'Text only');
+  // Escape the original reply and add a contradiction warning only after the gate is known.
   const intro = text
     ? `<div class="model-copy"><blockquote class="${text.length > 90 ? 'shortcopy' : ''}">${esc(text)}</blockquote>${hasGate ? warning(text, r, en, 'direct') : ''}</div>`
     : `<div class="empty">${icon('chat')}<h3>${failure ? t('本轮未完成', 'Run incomplete') : requested ? t('正在阅读材料并作答…', 'Reading the documents…') : t('直接阅读原文', 'Read the source files')}</h3>
  <p>${t('模型根据问题和材料生成文字答复，没有查证工具，也不控制提交。', 'The model answers from the supplied text. It has no lookup tools or authority to submit.')}</p>${requested && !failure ? '<i class="loading-line"></i>' : ''}</div>`;
+  // Reveal the three audited amounts at the gate. Evidence details require a complete run.
   const guided = hasGate
     ? `<div class="judgment ${tone}">${totals([
         [t('送审稿申报', 'Claim'), money(r.declared)],
@@ -357,7 +410,9 @@ export function renderDemo({
       ])}
  <div class="summary-line"><div><b>${icon(r.eligible ? 'check' : 'lock')}${gate}</b><p>${reason}</p></div>${run ? btn('evidence', t('查看依据', 'Evidence') + icon('chevron'), 'link') : ''}</div></div>`
     : '';
+  // Start with a neutral label and replace it as work starts, fails or reaches the gate.
   const idle = t('待启动', 'Ready to start');
+  // Replace the idle label with the latest verified gate or the current run status.
   const status = hasGate
     ? badge
     : failure
@@ -365,6 +420,7 @@ export function renderDemo({
       : busy
         ? t('核验中', 'Checking')
         : idle;
+  // Combine the two panels in a stable order so either can update first.
   const comparison = `<div class="sub"><div class="meta"><span>${t('甲项目公司', 'Company A')}</span><span>${t('贷款 A', 'Loan A')}</span><span>${t('截至 2026 年 6 月 30 日', 'As of June 30, 2026')}</span></div><div class="step"><b>${progress}</b></div></div>
   <h1>${headline(t, state, r)}</h1>
   <div class="comparison">
@@ -380,6 +436,7 @@ export function renderDemo({
       ${!hasGate ? '<p class="run-note">' + t('AI 有权查证。提交权限由独立规则控制。', 'The model can read evidence. Rules control submission.') + '</p>' : ''}
     </section>
   </div>`;
+  // Choose the heading, guidance and actions together. Busy and failure states override them.
   let [lead, desc, actions] = run
     ? nextStep(t, state)
     : [
@@ -415,6 +472,7 @@ export function renderDemo({
     }
     actions = btn('reset', t('停止并重置', 'Stop and reset'), 'plain');
     if (selected && !replay && !caseAction) {
+      // Name the alternate provider on the button that restarts both paths.
       const other = selected === 'gemini' ? 'GLM' : 'Gemini';
       actions += btn(
         'switchModel',

@@ -43,6 +43,7 @@ html {
   position: relative;
   font-weight: 500;
 }
+/* Use the active link announced to screen readers for the visible navigation marker. */
 .pages [aria-current] {
   color: var(--ink);
   font-weight: 700;
@@ -90,6 +91,7 @@ html {
   border-top: 1px solid var(--line);
   padding: 22px 0 14px;
 }
+/* Pair the introductory question with the interactive document illustration. */
 .hero {
   display: grid;
   grid-template-columns: 1.02fr 1fr;
@@ -167,6 +169,7 @@ a.primary:hover {
   height: auto;
   overflow: visible;
 }
+/* Move the lens and its amount together on hover or keyboard focus. */
 .loupe {
   transition: translate 0.38s;
 }
@@ -174,6 +177,7 @@ a.primary:hover {
 .cover:focus-visible .loupe {
   translate: -25px -11px;
 }
+/* The four workflow stages share a single panel for the current example and its evidence. */
 .workbench {
   background: #193239;
   color: #fff;
@@ -222,6 +226,7 @@ a.primary:hover {
 .station:hover {
   background: #2f5056;
 }
+/* Reuse each button's selection state to highlight the stage shown below. */
 .station[aria-pressed='true'] {
   color: #1b363c;
   background: var(--paper);
@@ -287,6 +292,7 @@ a.primary:hover {
   font-family: Consolas, monospace;
   overflow-wrap: anywhere;
 }
+/* Make each document shortcut a separate entry into the source viewer. */
 .file-shortcuts {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -324,6 +330,7 @@ a.primary:hover {
 .file-shortcut:focus-visible svg {
   color: #ffb286;
 }
+/* Wrap tool names and review flags without losing their explanatory buttons. */
 .term-shortcuts {
   display: flex;
   flex-wrap: wrap;
@@ -354,6 +361,7 @@ a.primary:hover {
   border-color: #ffb286;
   background: #2d494e;
 }
+/* The definition dialog separates a term's purpose, a worked example and its limits. */
 dialog:has(.definition) {
   width: min(580px, 94vw);
 }
@@ -414,6 +422,7 @@ dialog:has(.definition) {
   font-size: 16px;
   max-width: 24em;
 }
+/* Describe the responsibilities of each layer without turning the rows into navigation. */
 .capabilities,
 .capabilities dd {
   margin: 0;
@@ -494,6 +503,7 @@ dialog:has(.definition) {
     display: none;
   }
 }
+/* Give the four stages two rows as the available width narrows. */
 @media (max-width: 840px) {
   #header {
     flex-wrap: wrap;
@@ -572,6 +582,7 @@ dialog:has(.definition) {
     font-size: 18px;
   }
 }
+/* Stack the cover and workflow explanations on small screens. */
 @media (max-width: 690px) {
   .hero {
     grid-template-columns: 1fr;
@@ -683,6 +694,7 @@ dialog:has(.definition) {
     padding-top: 14px;
   }
 }
+/* Give each source file its own row at the narrowest overview width. */
 @media (max-width: 380px) {
   .file-shortcuts {
     grid-template-columns: 1fr;
@@ -734,6 +746,7 @@ dialog:has(.definition) {
   font-size: 19px;
   gap: 9px;
 }
+/* Keep the selected provider and run controls distinct from the evidence status. */
 .run-menu {
   display: flex;
   align-items: center;
@@ -765,7 +778,9 @@ dialog:has(.definition) {
   color: var(--accent);
 }
 .neutral {
+  /* Reserve a subdued foreground for a panel that has no verified decision yet. */
   --status: var(--dim);
+  /* The neutral background prevents an idle badge from suggesting success or failure. */
   --wash: var(--soft);
 }
 .lane-state {
@@ -806,6 +821,8 @@ dialog:has(.definition) {
   padding-top: 13px;
   margin-top: auto;
 }
+/* Align model lookups, the mandatory check, the decision and the explanation with their
+   timestamps. */
 .timeline {
   list-style: none;
   padding: 0;
@@ -867,6 +884,7 @@ dialog:has(.definition) {
 .timeline .standby {
   color: var(--dim);
 }
+/* Indicate a pending operation separately from its eventual business outcome. */
 .timeline .running i {
   color: var(--accent);
   background: var(--pale);
@@ -876,15 +894,18 @@ dialog:has(.definition) {
 .timeline .running b {
   color: var(--accent);
 }
+/* Use a check for a completed step unless a more specific review state overrides it. */
 .timeline .finished i {
   background: var(--green);
   color: var(--jade);
   border-color: transparent;
 }
+/* A completed rule check can still block the submission. */
 .timeline .finished.halt i {
   background: var(--pale);
   color: var(--accent);
 }
+/* Call attention to a blocked explanation even when the model returned valid text. */
 .timeline .finished.attention i {
   color: #604000;
   background: #ffda59;
@@ -902,6 +923,7 @@ dialog:has(.definition) {
 .timeline .finished span {
   animation: reveal 0.28s ease-out;
 }
+/* Define the initial reveal effect. The final override prevents replaying it on every redraw. */
 @keyframes reveal {
   from {
     opacity: 0.45;
@@ -923,6 +945,7 @@ dialog:has(.definition) {
 .judgment strong {
   font-size: 30px;
 }
+/* Inherit the panel's decision colors so the summary and badge describe the same state. */
 .summary-line {
   background: var(--wash);
   border-radius: 10px;
@@ -992,6 +1015,7 @@ dialog:has(.definition) {
 .card .row small {
   flex: 1;
 }
+/* Compact the comparison vertically when both lanes fit on a short desktop display. */
 @media (min-width: 841px) and (max-height: 800px) {
   .demo #header {
     padding: 12px 0;
@@ -1054,6 +1078,7 @@ dialog:has(.definition) {
     gap: 16px;
   }
 }
+/* Preserve reading order when the direct answer and harness stack vertically. */
 @media (max-width: 840px) {
   .run-menu #source .model-status {
     max-width: initial;
@@ -1284,9 +1309,11 @@ dialog:has(.definition) {
 .pitch p {
   text-wrap: balance;
 }
+/* Only the launch toolbar stays pinned on mobile. */
 .demo .toolbar:not(.launch) {
   position: static;
 }
+/* Leave completed rows stable as later events arrive. */
 .timeline .finished span {
   animation: none;
 }
@@ -1315,6 +1342,7 @@ dialog:has(.definition) {
   }
 }
 
+/* Let the model selector shrink within the run menu and keep its keyboard focus visible. */
 .run-menu #model-choice {
   padding: 6px 9px;
   border: 1px solid #adc5be;
@@ -1331,6 +1359,7 @@ dialog:has(.definition) {
   outline: 2px solid var(--jade);
   outline-offset: 2px;
 }
+/* Keep the local wait counter in one piece as its value changes. */
 .demo #elapsed {
   color: #b7e7dc;
   font:
@@ -1346,9 +1375,11 @@ dialog:has(.definition) {
   }
 }
 
+/* Respect the hidden flag until the controller enables the slow-run model switch. */
 #switch-model[hidden] {
   display: none;
 }
+/* On phones, restore the elapsed counter while leaving its longer explanation collapsed. */
 @media (max-width: 590px) {
   .demo .toolbar > div:first-child:has(#elapsed) {
     display: block;

@@ -1,10 +1,14 @@
+// Look up a node by the ID shared with the page or the current view.
 export const $ = (id) => document.getElementById(id);
+// Encode each HTML delimiter in dynamic text and quoted attributes. Missing values render empty.
 export const esc = (v) =>
   String(v ?? '').replace(
     /[&<>"']/g,
+    // Encode both quote styles as well as delimiters that would start HTML markup.
     (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c],
   );
 
+// Each icon name selects path commands in the same 24 by 24 coordinate system.
 const icons = {
   reset: 'M3 11a9 9 0 1 1 2.5 7M3 4v7h7',
   chat: 'M6 4h12a3 3 0 0 1 3 3v8a3 3 0 0 1-3 3H9l-5 3v-4a3 3 0 0 1-2-3V7a3 3 0 0 1 3-3M8 11h.1M12 11h.1M16 11h.1',
@@ -26,10 +30,12 @@ const icons = {
   chevron: 'm9 5 7 7-7 7',
   git: 'M9 22v-4c-4 1-4-2-6-2m12 6v-3.6c0-1-.3-1.6-.8-2 3-.4 6-1.5 6-6.6a5 5 0 0 0-1.4-3.6c.2-.8.4-2.1-.2-3.9-1.7-.2-3.3.8-4 1.3a14 14 0 0 0-5.2 0c-1-.6-2.7-1.5-4.1-1.3a6 6 0 0 0-.1 3.9 5 5 0 0 0-1.4 3.6c0 5.1 3 6.2 6 6.6-.5.4-.8 1-.8 2',
 };
+// Use the surrounding text color and leave the accessible name to the control.
 export const icon = (k) =>
   '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round" aria-hidden="true"><path d="' +
   icons[k] +
   '"/></svg>';
+// Delegate clicks via data-action. Callers must escape dynamic labels and attributes.
 export const btn = (action, text, cls = 'plain', extra = '') =>
   '<button type="button" class="' +
   cls +
@@ -40,5 +46,7 @@ export const btn = (action, text, cls = 'plain', extra = '') =>
   '>' +
   text +
   '</button>';
+// Capture the current language once so each call can choose between paired labels.
 export const dual = (en) => (zh, english) => (en ? english : zh);
+// Keep the header and footer links pointed at the same project.
 export const github = 'https://github.com/paroniriaa/loan-proof';
